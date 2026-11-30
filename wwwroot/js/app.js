@@ -2736,13 +2736,15 @@
         ? `<kbd class="word-kbd" title="快捷键 / 命令">${escapeHtml(item.shortcut)}</kbd>`
         : (!isSoftwareBook && item.phonetic ? `<span class="wordlist-phonetic">${escapeHtml(item.phonetic)}</span>` : "");
       return `
-        <div class="wordlist-item" data-wl-idx="${idx}" title="点击朗读 / 切换显示中文">
+        <div class="wordlist-item" data-wl-idx="${idx}">
           <div class="wordlist-main">
             <div class="wordlist-top">
-              <span class="wordlist-word">${escapeHtml(item.word)}</span>
+              <span class="wordlist-word" data-wl-word="${idx}" title="点击朗读发音">${escapeHtml(item.word)}</span>
               ${badgeHtml}
             </div>
-            <div class="wordlist-zh">${escapeHtml(item.meaning || "")}</div>
+            <div class="wordlist-zh-box" data-wl-zh="${idx}" title="点击切换显示中文释义">
+              <div class="wordlist-zh">${escapeHtml(item.meaning || "")}</div>
+            </div>
           </div>
           <button type="button" class="wordlist-say-btn" data-wl-say="${idx}" title="朗读发音">${SPEAKER_SVG}</button>
         </div>
@@ -2769,7 +2771,7 @@
       <div id="wordlist-shell" class="wordlist-shell${q.maskZh ? " mask-zh" : ""}">
         <div class="wordlist-toolbar">
           ${toolbarLeftHtml}
-          <button type="button" id="btn-toggle-mask-zh" class="wl-mask-toggle${q.maskZh ? " active" : ""}" title="遮住中文释义自测，悬停或点击词条查看">
+          <button type="button" id="btn-toggle-mask-zh" class="wl-mask-toggle${q.maskZh ? " active" : ""}" title="遮住中文释义自测，仅点击中文区域时切换显示">
             ${q.maskZh ? "👁 显示中文" : "🙈 遮住中文自测"}
           </button>
         </div>
@@ -2783,14 +2785,21 @@
     body.scrollTop = 0;
     animateQuizBodyTransition();
 
-    // Wire per-row click (reveal meaning in mask mode) and speaker icon
-    body.querySelectorAll(".wordlist-item").forEach((row) => {
-      row.addEventListener("click", () => {
-        const idx = Number(row.dataset.wlIdx);
+    // Wire click on Chinese meaning area ONLY to toggle reveal (never reveal on hover/scroll or speaker click!)
+    body.querySelectorAll(".wordlist-zh-box").forEach((box) => {
+      box.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!q.maskZh) return;
+        const row = box.closest(".wordlist-item");
+        if (row) row.classList.toggle("revealed");
+      });
+    });
+    body.querySelectorAll(".wordlist-word").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const idx = Number(el.dataset.wlWord);
         const item = q.words[idx];
-        if (!item) return;
-        if (q.maskZh) row.classList.toggle("revealed");
-        VoiceEngine.speak(item.word, state.settings.voice);
+        if (item) VoiceEngine.speak(item.word, state.settings.voice);
       });
     });
     body.querySelectorAll(".wordlist-say-btn").forEach((btn) => {

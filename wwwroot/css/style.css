@@ -4400,12 +4400,22 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   border-radius: 10px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
+  outline: none;
   transition: border-color 0.15s ease, background 0.15s ease;
-  cursor: pointer;
+  cursor: default;
 }
 
 .wordlist-item:hover {
   border-color: var(--accent-ring);
+}
+
+.wordlist-item:focus,
+.wordlist-item:focus-visible,
+.wordlist-say-btn:focus,
+.wordlist-say-btn:focus-visible,
+.wl-nav-btn:focus,
+.wl-mask-toggle:focus {
+  outline: none;
 }
 
 .wordlist-main {
@@ -4428,12 +4438,19 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   font-weight: 700;
   color: var(--text-primary);
   line-height: 1.25;
+  cursor: pointer;
 }
 
 .wordlist-phonetic {
   font-size: 11px;
   color: var(--accent);
   font-weight: 500;
+}
+
+.wordlist-zh-box {
+  position: relative;
+  border-radius: 6px;
+  transition: background 0.15s ease;
 }
 
 .wordlist-zh {
@@ -4443,13 +4460,36 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   transition: filter 0.18s ease, opacity 0.18s ease;
 }
 
+.wordlist-shell.mask-zh .wordlist-zh-box {
+  cursor: pointer;
+}
+
+.wordlist-shell.mask-zh .wordlist-item:not(.revealed) .wordlist-zh-box {
+  background: var(--bg-soft);
+  padding: 2px 6px;
+  margin-top: 2px;
+}
+
 .wordlist-shell.mask-zh .wordlist-item:not(.revealed) .wordlist-zh {
-  filter: blur(5px);
-  opacity: 0.55;
+  filter: blur(5.5px);
+  opacity: 0.4;
   user-select: none;
 }
 
-.wordlist-shell.mask-zh .wordlist-item:hover .wordlist-zh,
+.wordlist-shell.mask-zh .wordlist-item:not(.revealed) .wordlist-zh-box::after {
+  content: "点击查看";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
 .wordlist-shell.mask-zh .wordlist-item.revealed .wordlist-zh {
   filter: none;
   opacity: 1;
@@ -4463,6 +4503,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   border: 1px solid var(--border-subtle);
   background: var(--bg-soft);
   color: var(--text-secondary);
+  outline: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;

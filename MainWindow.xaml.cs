@@ -183,6 +183,7 @@ public partial class MainWindow : Window
     private bool _fullscreenDndEnabled = true;
     private bool _hiddenByFullscreen = false;
     private bool _isFullscreenActive = false;
+    private bool _isOnboardingActive = false;
     private int _fullscreenConfirmCount = 0;
     private int _visibilitySeq = 0;
     private List<HitRect> _hitRects = new();
@@ -231,6 +232,13 @@ public partial class MainWindow : Window
         Top = _workArea.Top + minY;
         Width = Math.Max(240, maxX - minX);
         Height = Math.Max(240, maxY - minY);
+
+        if (!settings.HasCompletedOnboarding)
+        {
+            _isOnboardingActive = true;
+            _petVisible = false;
+            Opacity = 0;
+        }
 
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
@@ -780,7 +788,7 @@ public partial class MainWindow : Window
             }
             // Never blank Opacity = 0 without a freeze overlay — apply bounds directly so clicking Haru never flashes invisible!
             ApplyWindowBoundsDirect(targetLeft, targetTop, targetW, targetH);
-            if (Opacity < 1)
+            if (!_isOnboardingActive && Opacity < 1)
             {
                 BeginAnimation(OpacityProperty, null);
                 Opacity = 1;
@@ -996,6 +1004,7 @@ public partial class MainWindow : Window
     private void RevealWindowNow(bool immediate = false)
     {
         _revealFallbackTimer?.Stop();
+        if (_isOnboardingActive) return;
         BeginAnimation(OpacityProperty, null);
         if (Opacity < 1) Opacity = 1;
 
@@ -1328,6 +1337,13 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             if (_webViewEnv == null) return;
+            _isOnboardingActive = true;
+            _petVisible = false;
+            _restoreFadeTimer?.Stop();
+            HideFreezeOverlay();
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 0;
+            if (IsVisible) Hide();
             _settingsWindow ??= new SettingsWindow(this, _webViewEnv);
             _settingsWindow.ShowOnboarding();
         });
@@ -1337,12 +1353,24 @@ public partial class MainWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
-            if (!_petVisible) SetPetVisibility(true);
+            _isOnboardingActive = false;
+            SetPetVisibility(true);
             SyncStateToPetWindow();
             PostToWeb(new JsonObject
             {
                 ["type"] = "onboardingSummon"
             });
+        });
+    }
+
+    public void OnOnboardingDismissed()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_isOnboardingActive) return;
+            _isOnboardingActive = false;
+            SetPetVisibility(true);
+            SyncStateToPetWindow();
         });
     }
 

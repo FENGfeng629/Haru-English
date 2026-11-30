@@ -134,8 +134,11 @@ public partial class SettingsWindow : Window
     public void HideWindow()
     {
         StopDrag();
+        bool wasOnboarding = _isOnboardingMode;
+        _isOnboardingMode = false;
         if (IsVisible) Hide();
         _owner.NotifySettingsWindowState(false);
+        if (wasOnboarding) _owner.OnOnboardingDismissed();
     }
 
     public void PostToWeb(JsonObject msg)

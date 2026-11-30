@@ -3890,8 +3890,10 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .dock-progress-badge {
-  top: -4px;
-  right: -4px;
+  top: 1px;
+  right: 1px;
+  font-size: 8.5px;
+  padding: 0.5px 4px;
 }
 
 /* Modern AI Composer (ChatGPT / Doubao / Gemini style) */

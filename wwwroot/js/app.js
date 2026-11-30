@@ -234,6 +234,7 @@
     });
 
     HostBridge.onOnboardingSummon(() => {
+      ensureTodayBatch();
       HaruPet.performAction("cheer");
       HaruPet.spawnSparkle("✨");
       showBubble(
@@ -1858,21 +1859,28 @@
     updateDailyProgressBadges();
   }
 
+  function normalizeBookId(rawId) {
+    if (rawId === "toefl_core") return "toefl";
+    if (rawId === "blender_3d") return "blender";
+    return rawId || "custom";
+  }
+
   function buildAllEntriesIndex() {
     const map = new Map();
     const enabledSet = new Set(getEnabledBooks());
     const byBook = { toefl: [], blender: [], antigravity: [], dev_compiler: [], all: [] };
     (state.knowledgePacks || []).forEach((pack) => {
       if (pack.enabled === false) return;
-      const bId = pack.bookId || pack.id || "custom";
+      const bId = normalizeBookId(pack.bookId || pack.id || "custom");
       if (ALL_BUILTIN_BOOKS.includes(bId) && !enabledSet.has(bId)) return;
       (pack.entries || []).forEach((e) => {
         if (!e || !e.word || !e.meaning) return;
         const key = e.word.trim().toLowerCase();
         if (map.has(key)) return;
+        const normBookId = normalizeBookId(e.bookId || bId);
         const norm = {
           id: e.id || "",
-          bookId: e.bookId || bId,
+          bookId: normBookId,
           word: e.word.trim(),
           phonetic: e.phonetic || "",
           pos: e.pos || e.partOfSpeech || "",
@@ -1883,14 +1891,14 @@
           example: e.example || "",
           exampleZh: e.exampleZh || "",
           level: e.level || pack.level || "TOEFL",
-          _bookName: pack.name || getBookDisplayName(bId)
+          _bookName: pack.name || getBookDisplayName(normBookId)
         };
         map.set(key, norm);
         byBook.all.push(norm);
-        if (norm.bookId === "toefl" || norm.bookId === "toefl_core") byBook.toefl.push(norm);
-        else if (norm.bookId === "blender" || norm.bookId === "blender_3d") byBook.blender.push(norm);
-        else if (norm.bookId === "antigravity") byBook.antigravity.push(norm);
-        else if (norm.bookId === "dev_compiler") byBook.dev_compiler.push(norm);
+        if (normBookId === "toefl") byBook.toefl.push(norm);
+        else if (normBookId === "blender") byBook.blender.push(norm);
+        else if (normBookId === "antigravity") byBook.antigravity.push(norm);
+        else if (normBookId === "dev_compiler") byBook.dev_compiler.push(norm);
       });
     });
     return { map, byBook };
@@ -2493,7 +2501,16 @@
     return list;
   }
 
+  function ensureTodayBatch(bookOverride = null) {
+    ensureDailyActivePool(false);
+    const activeBook = resolveActiveQuizBook(bookOverride);
+    const { batches, batchSize } = getDailyBatchesForBook(activeBook, true);
+    updateDailyProgressBadges();
+    return { activeBook, batches, batchSize };
+  }
+
   function getDailyBatchesForBook(activeBook, ensureFirstBatch = true) {
+    const normActive = normalizeBookId(activeBook);
     const batchSize = getDailyBatchSize();
     const { map } = buildAllEntriesIndex();
     const vp = state.vocabProgress;
@@ -2503,7 +2520,7 @@
       for (const k of vp.dailyQueue || []) {
         if (seen.has(k)) continue;
         const entry = map.get(k);
-        if (!entry || entry.bookId !== activeBook) continue;
+        if (!entry || normalizeBookId(entry.bookId) !== normActive) continue;
         seen.add(k);
         items.push(entry);
       }
@@ -2512,7 +2529,7 @@
 
     let items = collectBookQueue();
     if (ensureFirstBatch && items.length < batchSize) {
-      unlockExtraDailyWords(batchSize - items.length, activeBook);
+      unlockExtraDailyWords(batchSize - items.length, normActive);
       items = collectBookQueue();
     }
 
@@ -2590,7 +2607,7 @@
       return;
     }
 
-    // No due or weak words right now -> show clean review status card
+    // No due or weak words right now -> show clean review-only empty state
     closeModals();
     toggleFloatingPanel("quiz", true);
     setHeaderRestudyVisible(false);
@@ -2599,14 +2616,14 @@
     const titleEl = document.getElementById("quiz-card-title");
     const st = getDailyProgressStats(activeBook);
     if (titleEl) titleEl.textContent = "专攻复习";
-    if (prog) prog.textContent = `${getBookDisplayName(activeBook)} · 暂无到期复习词`;
+    if (prog) prog.textContent = `${getBookDisplayName(activeBook)} · 暂无待复习词`;
     body.innerHTML = `
       <div class="quiz-caughtup-box">
-        <div class="quiz-caughtup-title">✨ 当前没有到期的复习词</div>
-        <div class="quiz-caughtup-sub">${st.earliestNextReviewAt ? `下一批到期：${formatRelativeReviewTime(st.earliestNextReviewAt)}` : "先在「今日词单」中认识一批新词吧！"}</div>
+        <div class="quiz-caughtup-title">✨ 暂无待复习词</div>
+        <div class="quiz-caughtup-sub">${st.earliestNextReviewAt ? `下一批到期：${formatRelativeReviewTime(st.earliestNextReviewAt)}` : "先去「今日词单」学完第一批吧！"}</div>
         <div class="toolbar-row" style="justify-content:center;gap:8px;flex-wrap:wrap;">
-          ${st.activeCount > 0 ? `<button type="button" id="btn-review-early" class="primary-btn">提前速览已学词</button>` : ""}
-          <button type="button" id="btn-go-learn" class="secondary-btn">切回今日词单</button>
+          <button type="button" id="btn-go-learn" class="primary-btn">去今日词单</button>
+          ${st.activeCount > 0 ? `<button type="button" id="btn-review-early" class="secondary-btn">提前速览已学词</button>` : ""}
         </div>
       </div>
     `;
@@ -2621,7 +2638,6 @@
       return;
     }
     hideMiniIdleBubble(true);
-    ensureDailyActivePool(true);
     applyEnabledBooksVisibility();
 
     const activeBook = syncQuizBookButtons(bookOverride);
@@ -2631,7 +2647,7 @@
     }
 
     syncQuizModeTabs("learn");
-    const { batches } = getDailyBatchesForBook(activeBook, true);
+    const { batches } = ensureTodayBatch(activeBook);
     if (!batches.length) {
       closeModals();
       toggleFloatingPanel("quiz", true);
@@ -2879,39 +2895,22 @@
     const body = document.getElementById("quiz-body");
     const prog = document.getElementById("quiz-progress-text");
     const titleEl = document.getElementById("quiz-card-title");
-    const st = getDailyProgressStats(activeBook);
-    const allSt = getDailyProgressStats("all");
+    const bookName = getBookDisplayName(activeBook);
 
-    if (titleEl) titleEl.textContent = "今日学习状态";
+    if (titleEl) titleEl.textContent = "词库已全部通关";
     setHeaderRestudyVisible(false);
-    if (prog) prog.textContent = `今日进度 ${allSt.taughtToday} / ${allSt.goal} · ${getBookDisplayName(activeBook)}`;
-
-    const nextHint = st.earliestNextReviewAt
-      ? `下一批到期复习：${formatRelativeReviewTime(st.earliestNextReviewAt)}`
-      : (activeBook === "weak" ? "个人生词本暂无待巩固词条。" : "今日词袋已全部投喂完毕！");
+    if (prog) prog.textContent = `${bookName} · 全部词条均已学完`;
 
     body.innerHTML = `
       <div class="quiz-caughtup-box">
-        <div class="quiz-caughtup-title">${allSt.taughtToday >= allSt.goal ? "🎉 今日新词已全部学完" : "✨ 暂无到期复习词"}</div>
-        <div class="quiz-caughtup-sub">${escapeHtml(nextHint)}<br/>已学在学/待复习词：${st.activeCount} 词（绝不盲考未学词）</div>
+        <div class="quiz-caughtup-title">🎉 恭喜！「${escapeHtml(bookName)}」已全部通关</div>
+        <div class="quiz-caughtup-sub">本词库的所有词条都已经学习完毕，可以前往「专攻复习」巩固记忆，或切换其他词库继续挑战！</div>
         <div class="toolbar-row" style="justify-content:center;gap:8px;flex-wrap:wrap;">
-          ${st.activeCount > 0 ? `<button type="button" id="btn-early-review" class="primary-btn">提前复习已学词</button>` : ""}
-          ${activeBook !== "weak" ? `<button type="button" id="btn-unlock-more" class="secondary-btn">再解锁 5 个新词</button>` : ""}
+          <button type="button" id="btn-go-review-all" class="primary-btn">去专攻复习</button>
         </div>
       </div>
     `;
-
-    const earlyBtn = document.getElementById("btn-early-review");
-    if (earlyBtn) {
-      earlyBtn.onclick = () => startWordQuiz(activeBook === "weak", false, activeBook, { earlyReview: true });
-    }
-    const moreBtn = document.getElementById("btn-unlock-more");
-    if (moreBtn) {
-      moreBtn.onclick = () => {
-        const added = unlockExtraDailyWords(5, activeBook);
-        if (added > 0) startWordQuiz(false, false, activeBook, { autoUnlockBook: false });
-      };
-    }
+    document.getElementById("btn-go-review-all")?.addEventListener("click", () => startReviewMode(activeBook, true));
     HostBridge.reportHitRects();
   }
 
@@ -4916,6 +4915,7 @@
       state.settings = { ...defaultSettings(), ...preservedPos };
       await HostBridge.rpc("saveSettings", state.settings);
       applyAppearance(state.settings.uiTheme, state.settings.uiBorderColor);
+      ensureTodayBatch(state.settings.quizPackId);
       updateChatHeaderBadges();
       populateSettingsForm();
       prewarmBodyReactions(state.settings.voice);
@@ -5531,6 +5531,7 @@
     state.settings = s;
     applyAppearance(s.uiTheme, s.uiBorderColor);
     rebuildUntaughtDailyQueue();
+    ensureTodayBatch(s.quizPackId);
     await HostBridge.rpc("saveSettings", s);
     try { obState.haruApp?.ticker?.stop(); } catch {}
     HostBridge.completeOnboarding();

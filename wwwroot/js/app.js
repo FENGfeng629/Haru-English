@@ -5083,8 +5083,6 @@
       b.classList.toggle("active", b.dataset.edgeVoice === desiredEdgeVoice);
     });
     updateEdgeAccentTag();
-    document.getElementById("set-openai-voice").value = s.voice.openAiVoice || "nova";
-    document.getElementById("set-webspeech-voice").value = s.voice.webSpeechVoice || "";
     const rateEl = document.getElementById("set-rate");
     if (rateEl) {
       rateEl.value = s.voice.speechRate || 1.0;

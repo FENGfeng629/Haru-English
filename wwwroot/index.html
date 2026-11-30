@@ -311,12 +311,12 @@
         <div class="cv-status-card">
           <div class="cv-status-metrics">
             <div class="cv-metric">
-              <span class="cv-metric-label">今日已完成</span>
+              <span class="cv-metric-label">今日进度</span>
               <strong id="sb-today-words" class="cv-metric-val">0 / 10</strong>
             </div>
             <div class="cv-metric-sep"></div>
             <div class="cv-metric">
-              <span class="cv-metric-label">连续学习</span>
+              <span class="cv-metric-label">已连胜</span>
               <strong id="sb-streak-days" class="cv-metric-val">0 天</strong>
             </div>
           </div>
@@ -1067,6 +1067,9 @@
                     <button type="button" id="btn-reset-cancel" class="s-btn-ghost hidden">取消</button>
                   </div>
                 </div>
+                <div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border-subtle);display:flex;justify-content:flex-end;">
+                  <button type="button" id="btn-replay-onboarding" class="ob-replay-link">重新体验新手引导</button>
+                </div>
               </div>
             </section>
           </div>
@@ -1098,6 +1101,144 @@
             <button type="button" id="btn-apply-model-url" class="s-btn-primary">应用模型</button>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- First-Run Virtual Onboarding Dialog (680x420 Borderless Rounded, Half-Body Peeking Haru + 3 Steps) -->
+    <div id="onboarding-modal" class="onboarding-modal hidden hit-zone">
+      <!-- Left Companion Pane: Dynamic Speech Bubble + Peeking Live2D Haru -->
+      <aside class="ob-left" id="ob-drag-left">
+        <div class="ob-brand-pill">
+          <span class="ob-brand-dot"></span>
+          <span>Haru English</span>
+        </div>
+        <div class="ob-bubble-wrap">
+          <div id="ob-bubble-en" class="ob-bubble-en">Hi! I'm Haru, your desktop English buddy!</div>
+          <div id="ob-bubble-zh" class="ob-bubble-zh">初次见面！先挑一个你最喜欢的界面风格吧～</div>
+        </div>
+        <div class="ob-haru-stage">
+          <canvas id="ob-haru-canvas"></canvas>
+        </div>
+      </aside>
+
+      <!-- Right Config Pane: 3-Step Quick Setup -->
+      <div class="ob-right">
+        <header class="ob-top" id="ob-drag-top">
+          <span id="ob-step-badge" class="ob-step-badge">步骤 1 / 3</span>
+          <button type="button" id="btn-ob-skip" class="ob-skip-btn">跳过引导</button>
+        </header>
+
+        <div class="ob-body">
+          <!-- Step 1: Appearance Theme & Accent Color -->
+          <div id="ob-step-1" class="ob-step-pane">
+            <h3 class="ob-title">挑选界面风格与强调色</h3>
+            <p class="ob-desc">点选即可实时预览，引导窗口与桌宠气泡会同步换装。</p>
+
+            <div class="ob-label">主题模式</div>
+            <div class="ob-theme-grid" role="group" aria-label="引导主题模式">
+              <button type="button" class="ob-choice-card" data-ob-theme="light">
+                <span class="ob-choice-icon">☀️</span>
+                <strong>浅色</strong>
+              </button>
+              <button type="button" class="ob-choice-card" data-ob-theme="dark">
+                <span class="ob-choice-icon">🌙</span>
+                <strong>深色</strong>
+              </button>
+              <button type="button" class="ob-choice-card active" data-ob-theme="system">
+                <span class="ob-choice-icon">💻</span>
+                <strong>跟随系统</strong>
+              </button>
+            </div>
+
+            <div class="ob-label" style="margin-top:14px;">主题强调色</div>
+            <div class="ob-accent-row" role="group" aria-label="引导强调色">
+              <button type="button" class="ob-accent-dot active" data-ob-accent="blue" style="--dot:#2563EB;" title="海洋蓝"></button>
+              <button type="button" class="ob-accent-dot" data-ob-accent="pink" style="--dot:#EC4899;" title="樱花粉"></button>
+              <button type="button" class="ob-accent-dot" data-ob-accent="purple" style="--dot:#7C3AED;" title="星河紫"></button>
+              <button type="button" class="ob-accent-dot" data-ob-accent="green" style="--dot:#059669;" title="森系绿"></button>
+            </div>
+          </div>
+
+          <!-- Step 2: Learning Direction & Daily Goal -->
+          <div id="ob-step-2" class="ob-step-pane hidden">
+            <h3 class="ob-title">一键定制你的学习方向</h3>
+            <p class="ob-desc">可多选场景词库，后台将自动按比例均分每日词单。</p>
+
+            <div class="ob-book-grid" role="group" aria-label="选择学习方向">
+              <button type="button" class="ob-book-card active" data-ob-book="toefl">
+                <div class="ob-book-head">
+                  <strong>🎓 托福 TOEFL</strong>
+                  <span class="ob-book-pct" data-ob-pct="toefl">50%</span>
+                </div>
+                <span class="ob-book-sub">4200+ 核心学术高频词</span>
+              </button>
+              <button type="button" class="ob-book-card active" data-ob-book="blender">
+                <div class="ob-book-head">
+                  <strong>🧊 Blender 3D</strong>
+                  <span class="ob-book-pct" data-ob-pct="blender">50%</span>
+                </div>
+                <span class="ob-book-sub">界面按钮与快捷键英汉对照</span>
+              </button>
+              <button type="button" class="ob-book-card" data-ob-book="antigravity">
+                <div class="ob-book-head">
+                  <strong>🚀 Antigravity</strong>
+                  <span class="ob-book-pct" data-ob-pct="antigravity">0%</span>
+                </div>
+                <span class="ob-book-sub">IDE 面板与斜杠命令速记</span>
+              </button>
+              <button type="button" class="ob-book-card" data-ob-book="dev_compiler">
+                <div class="ob-book-head">
+                  <strong>💻 编程与编译</strong>
+                  <span class="ob-book-pct" data-ob-pct="dev_compiler">0%</span>
+                </div>
+                <span class="ob-book-sub">报错排查、编译术语与键位</span>
+              </button>
+            </div>
+
+            <div class="ob-label" style="margin-top:12px;">每日新词目标</div>
+            <div class="ob-goal-row" role="group" aria-label="每日新词目标">
+              <button type="button" class="ob-goal-pill" data-ob-goal="5">5 词</button>
+              <button type="button" class="ob-goal-pill active" data-ob-goal="10">10 词（推荐）</button>
+              <button type="button" class="ob-goal-pill" data-ob-goal="15">15 词</button>
+            </div>
+          </div>
+
+          <!-- Step 3: Free Voice Greeting & Hotkey Tips -->
+          <div id="ob-step-3" class="ob-step-pane hidden">
+            <h3 class="ob-title">选个声音让 Haru 打招呼</h3>
+            <p class="ob-desc">内置免费 Edge 神经网络语音，无需配置任何 API 即可朗读。</p>
+
+            <div class="ob-voice-grid" role="group" aria-label="选择语音音色">
+              <button type="button" class="ob-voice-card active" data-ob-voice="en-GB-SoniaNeural">
+                <strong>🇬🇧 伦敦英音 Sonia</strong>
+                <span>清亮自然 · 英式发音</span>
+              </button>
+              <button type="button" class="ob-voice-card" data-ob-voice="en-US-AriaNeural">
+                <strong>🇺🇸 标准美音 Aria</strong>
+                <span>温柔清晰 · 美式发音</span>
+              </button>
+            </div>
+
+            <button type="button" id="btn-ob-preview-voice" class="ob-preview-voice-btn">
+              <span>🔊 试听问候</span>
+            </button>
+
+            <div class="ob-hotkey-box">
+              <div class="ob-hotkey-item"><kbd>Alt + Q</kbd><span>立刻学词</span></div>
+              <div class="ob-hotkey-item"><kbd>Alt + R</kbd><span>专攻复习</span></div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="ob-footer">
+          <button type="button" id="btn-ob-prev" class="ob-btn-ghost hidden">上一步</button>
+          <div class="ob-dots" aria-hidden="true">
+            <span class="ob-dot active" data-ob-dot="1"></span>
+            <span class="ob-dot" data-ob-dot="2"></span>
+            <span class="ob-dot" data-ob-dot="3"></span>
+          </div>
+          <button type="button" id="btn-ob-next" class="ob-btn-primary">下一步 →</button>
+        </footer>
       </div>
     </div>
 

@@ -540,6 +540,12 @@ public partial class MainWindow : Window
             };
             DebugLog($"Navigating to https://app.local/index.html (wwwroot={wwwroot}, exists={Directory.Exists(wwwroot)})");
             core.Navigate("https://app.local/index.html");
+
+            var initSettings = _storage.LoadSettings();
+            if (!initSettings.HasCompletedOnboarding)
+            {
+                _ = Dispatcher.BeginInvoke(() => OpenOnboardingWindow());
+            }
         }
         catch (Exception ex)
         {
@@ -1314,6 +1320,29 @@ public partial class MainWindow : Window
             if (_webViewEnv == null) return;
             _settingsWindow ??= new SettingsWindow(this, _webViewEnv);
             _settingsWindow.ShowTab(tab, subTab);
+        });
+    }
+
+    public void OpenOnboardingWindow()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_webViewEnv == null) return;
+            _settingsWindow ??= new SettingsWindow(this, _webViewEnv);
+            _settingsWindow.ShowOnboarding();
+        });
+    }
+
+    public void OnOnboardingCompleted()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_petVisible) SetPetVisibility(true);
+            SyncStateToPetWindow();
+            PostToWeb(new JsonObject
+            {
+                ["type"] = "onboardingSummon"
+            });
         });
     }
 

@@ -5,6 +5,7 @@ namespace HaruEnglishPet.Models;
 public class AppSettings
 {
     public int VocabVersion { get; set; } = 0;
+    public bool HasCompletedOnboarding { get; set; } = false;
     public double PetScale { get; set; } = 1.0;
     // off | quiet | normal | lively | super
     public string ActivityLevel { get; set; } = "normal";

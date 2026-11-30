@@ -21,6 +21,7 @@ window.HostBridge = (() => {
   const settingsMaximizedListeners = [];
   const livePetScaleListeners = [];
   const petActionListeners = [];
+  const onboardingSummonListeners = [];
 
   if (hasWebView) {
     window.chrome.webview.addEventListener("message", (ev) => {
@@ -66,6 +67,8 @@ window.HostBridge = (() => {
         livePetScaleListeners.forEach((fn) => fn(msg));
       } else if (msg.type === "petAction") {
         petActionListeners.forEach((fn) => fn(msg.action));
+      } else if (msg.type === "onboardingSummon") {
+        onboardingSummonListeners.forEach((fn) => fn());
       }
     });
   }
@@ -205,6 +208,14 @@ window.HostBridge = (() => {
     post({ type: "openSettings", tab, subTab });
   }
 
+  function openOnboarding() {
+    post({ type: "openOnboarding" });
+  }
+
+  function completeOnboarding() {
+    post({ type: "completeOnboarding" });
+  }
+
   function closeSettingsWindow() {
     post({ type: isSettingsView ? "settingsWinClose" : "closeSettings" });
   }
@@ -269,6 +280,8 @@ window.HostBridge = (() => {
     log,
     reportHitRects,
     openSettings,
+    openOnboarding,
+    completeOnboarding,
     closeSettingsWindow,
     settingsReady,
     settingsWinDragStart,
@@ -295,5 +308,6 @@ window.HostBridge = (() => {
     onSettingsMaximizedState(fn) { settingsMaximizedListeners.push(fn); },
     onLivePetScale(fn) { livePetScaleListeners.push(fn); },
     onPetAction(fn) { petActionListeners.push(fn); },
+    onOnboardingSummon(fn) { onboardingSummonListeners.push(fn); },
   };
 })();

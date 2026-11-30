@@ -36,6 +36,7 @@ public partial class SettingsWindow : Window
     private bool _initStarted = false;
     private bool _isReady = false;
     private bool _hasPositioned = false;
+    private bool _isOnboardingMode = false;
     private bool _isMaximized = false;
     private bool _isDragging = false;
     private POINT _dragStartCursor;
@@ -68,10 +69,13 @@ public partial class SettingsWindow : Window
     {
         _pendingTab = string.IsNullOrWhiteSpace(tab) ? "overview" : tab;
         _pendingSubTab = subTab;
+        bool wasOnboarding = _isOnboardingMode;
+        _isOnboardingMode = false;
 
-        if (!_hasPositioned)
+        if (!_hasPositioned || wasOnboarding)
         {
             _hasPositioned = true;
+            _isMaximized = false;
             var wa = SystemParameters.WorkArea;
             double w = Math.Min(860, wa.Width - 28);
             double h = Math.Min(620, wa.Height - 28);
@@ -93,6 +97,37 @@ public partial class SettingsWindow : Window
         if (!IsVisible) Show();
         Activate();
         PushTabAndState(_pendingTab, _pendingSubTab);
+        _owner.NotifySettingsWindowState(true);
+    }
+
+    public void ShowOnboarding()
+    {
+        _pendingTab = "onboarding";
+        _pendingSubTab = null;
+        _isOnboardingMode = true;
+        _isMaximized = false;
+        _hasPositioned = true;
+
+        var wa = SystemParameters.WorkArea;
+        double w = Math.Min(680, wa.Width - 28);
+        double h = Math.Min(420, wa.Height - 28);
+        Width = w;
+        Height = h;
+        Left = wa.Left + Math.Round((wa.Width - w) / 2);
+        Top = wa.Top + Math.Round((wa.Height - h) / 2);
+
+        if (!_isReady)
+        {
+            Opacity = 0;
+            if (!IsVisible) Show();
+            _ = EnsureInitializedAsync();
+            return;
+        }
+
+        Opacity = 1;
+        if (!IsVisible) Show();
+        Activate();
+        PushTabAndState("onboarding", null);
         _owner.NotifySettingsWindowState(true);
     }
 
@@ -270,6 +305,15 @@ public partial class SettingsWindow : Window
 
                 case "settingsWinClose":
                     HideWindow();
+                    return;
+
+                case "openOnboarding":
+                    ShowOnboarding();
+                    return;
+
+                case "completeOnboarding":
+                    HideWindow();
+                    _owner.OnOnboardingCompleted();
                     return;
 
                 case "livePetScale":

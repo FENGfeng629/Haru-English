@@ -81,6 +81,7 @@
 
     setupWordsModal();
     setupSettingsModal();
+    setupOnboardingModal();
     document.querySelectorAll('[data-close="settings"]').forEach((btn) => {
       btn.addEventListener("click", () => {
         VoiceEngine.stopSpeaking();
@@ -114,7 +115,12 @@
       renderWeakWordsList();
       renderKnowledgePacksList();
       renderStatsDashboard();
-      switchSettingsTab(msg?.tab || "overview", msg?.subTab || null);
+      if (msg?.tab === "onboarding") {
+        openOnboardingView();
+      } else {
+        closeOnboardingView();
+        switchSettingsTab(msg?.tab || "overview", msg?.subTab || null);
+      }
     });
 
     HostBridge.onSyncFromPet((msg) => {
@@ -225,6 +231,16 @@
     // Expression preview forwarded from SettingsWindow (e.g. voice test)
     HostBridge.onPetAction((action) => {
       if (action) HaruPet.performAction(action);
+    });
+
+    HostBridge.onOnboardingSummon(() => {
+      HaruPet.performAction("cheer");
+      HaruPet.spawnSparkle("✨");
+      showBubble(
+        "Hello! I'm Haru, all set up and ready to study with you! Press Alt+Q anytime to start.",
+        "你好呀！Haru 已就位～按 Alt+Q 随时开启今日词单，按 Alt+R 专攻复习，一起加油吧！✨",
+        { badge: "🎉 Haru 已就位", speak: state.settings?.autoSpeak !== false, duration: 9000 }
+      );
     });
 
     // Live sync whenever user edits settings / words / packs inside standalone SettingsWindow
@@ -381,6 +397,7 @@
 
   function defaultSettings() {
     return {
+      hasCompletedOnboarding: false,
       petScale: 1.0,
       activityLevel: "normal",
       englishLevel: "B1",
@@ -4822,6 +4839,11 @@
     document.getElementById("btn-cloud-push")?.addEventListener("click", () => { saveCloudInputs(); runCloudSync("push"); });
     document.getElementById("btn-cloud-pull")?.addEventListener("click", () => { saveCloudInputs(); runCloudSync("pull"); });
 
+    document.getElementById("btn-replay-onboarding")?.addEventListener("click", () => {
+      VoiceEngine.stopSpeaking();
+      HostBridge.openOnboarding();
+    });
+
     document.getElementById("btn-export-backup")?.addEventListener("click", async () => {
       const st = document.getElementById("backup-status");
       const res = await HostBridge.rpc("exportBackup", {});
@@ -5284,6 +5306,303 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  // ==================== FIRST-RUN VIRTUAL ONBOARDING (680x420 3-STEP WIZARD) ====================
+  const OB_STEP_DIALOGUES = {
+    1: {
+      en: "Hi! I'm Haru, your desktop English buddy!",
+      zh: "初次见面！先挑一个你最喜欢的界面风格与强调色吧～",
+      expr: "f01"
+    },
+    2: {
+      en: "What shall we learn together each day?",
+      zh: "选几个你最关心的词库方向，我会自动帮你均分每日词单！",
+      expr: "f05"
+    },
+    3: {
+      en: "Pick my voice and let's say hello!",
+      zh: "选个顺耳的免费语音跟我打声招呼，马上就可以召唤我啦✨",
+      expr: "f06"
+    }
+  };
+
+  const obState = {
+    step: 1,
+    theme: "system",
+    accent: "blue",
+    books: ["toefl", "blender"],
+    dailyGoal: 10,
+    voice: "en-GB-SoniaNeural",
+    haruApp: null,
+    haruModel: null,
+    haruLoading: false
+  };
+
+  async function initOnboardingHaru() {
+    if (obState.haruApp) {
+      try { obState.haruApp.ticker?.start(); } catch {}
+      return;
+    }
+    if (obState.haruLoading) return;
+    const canvas = document.getElementById("ob-haru-canvas");
+    if (!canvas || typeof PIXI === "undefined" || !PIXI.live2d?.Live2DModel) return;
+    obState.haruLoading = true;
+    try {
+      const app = new PIXI.Application({
+        view: canvas,
+        width: 244,
+        height: 250,
+        backgroundAlpha: 0,
+        autoDensity: true,
+        resolution: Math.min(window.devicePixelRatio || 1, 2)
+      });
+      obState.haruApp = app;
+      const modelUrl = state.settings?.modelUrl || DEFAULT_MODEL_LOCAL;
+      const model = await PIXI.live2d.Live2DModel.from(modelUrl, { autoInteract: false });
+      obState.haruModel = model;
+      model.anchor.set(0.5, 0);
+      const fitScale = 244 / Math.max(1, model.internalModel?.originalWidth || 2400) * 1.92;
+      model.scale.set(fitScale);
+      model.x = 122;
+      model.y = 14;
+      app.stage.addChild(model);
+      try { model.expression("f01"); } catch {}
+    } catch (err) {
+      console.warn("Onboarding Live2D preview fallback:", err);
+    } finally {
+      obState.haruLoading = false;
+    }
+  }
+
+  function triggerObHaruExpression(expr) {
+    try {
+      if (obState.haruModel && expr) obState.haruModel.expression(expr);
+    } catch {}
+  }
+
+  function renderOnboardingBooksPct() {
+    const active = obState.books.length ? obState.books : ["toefl"];
+    const count = active.length;
+    const basePct = Math.floor(100 / count);
+    let rem = 100 - basePct * count;
+    const pctMap = {};
+    active.forEach((id) => {
+      pctMap[id] = basePct + (rem > 0 ? 1 : 0);
+      if (rem > 0) rem--;
+    });
+    ALL_BUILTIN_BOOKS.forEach((id) => {
+      const on = active.includes(id);
+      const card = document.querySelector(`[data-ob-book="${id}"]`);
+      const pctEl = document.querySelector(`[data-ob-pct="${id}"]`);
+      if (card) card.classList.toggle("active", on);
+      if (pctEl) pctEl.textContent = on ? `${pctMap[id]}%` : "0%";
+    });
+  }
+
+  function renderOnboardingStep() {
+    const step = obState.step;
+    const badge = document.getElementById("ob-step-badge");
+    if (badge) badge.textContent = `步骤 ${step} / 3`;
+
+    [1, 2, 3].forEach((n) => {
+      document.getElementById(`ob-step-${n}`)?.classList.toggle("hidden", n !== step);
+      document.querySelector(`[data-ob-dot="${n}"]`)?.classList.toggle("active", n === step);
+    });
+
+    const prevBtn = document.getElementById("btn-ob-prev");
+    const nextBtn = document.getElementById("btn-ob-next");
+    if (prevBtn) prevBtn.classList.toggle("hidden", step <= 1);
+    if (nextBtn) nextBtn.textContent = step < 3 ? "下一步 →" : "完成 · 召唤 Haru";
+
+    const dlg = OB_STEP_DIALOGUES[step] || OB_STEP_DIALOGUES[1];
+    const enEl = document.getElementById("ob-bubble-en");
+    const zhEl = document.getElementById("ob-bubble-zh");
+    if (enEl) enEl.textContent = dlg.en;
+    if (zhEl) zhEl.textContent = dlg.zh;
+    triggerObHaruExpression(dlg.expr);
+
+    // Sync controls to obState
+    document.querySelectorAll("[data-ob-theme]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.obTheme === obState.theme);
+    });
+    document.querySelectorAll("[data-ob-accent]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.obAccent === obState.accent);
+    });
+    document.querySelectorAll("[data-ob-goal]").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.obGoal) === obState.dailyGoal);
+    });
+    document.querySelectorAll("[data-ob-voice]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.obVoice === obState.voice);
+    });
+    renderOnboardingBooksPct();
+  }
+
+  function openOnboardingView() {
+    const s = state.settings || defaultSettings();
+    obState.step = 1;
+    obState.theme = s.uiTheme || "system";
+    obState.accent = ["blue", "pink", "purple", "green"].includes(s.uiBorderColor) ? s.uiBorderColor : "blue";
+    const curEnabled = Array.isArray(s.enabledBooks) && s.enabledBooks.length > 0
+      ? s.enabledBooks.filter((id) => ALL_BUILTIN_BOOKS.includes(id))
+      : ["toefl", "blender"];
+    obState.books = curEnabled.length > 0 ? curEnabled : ["toefl", "blender"];
+    obState.dailyGoal = [5, 10, 15].includes(Number(s.dailyNewWordsGoal)) ? Number(s.dailyNewWordsGoal) : 10;
+    const curVoice = s.voice?.edgeVoice;
+    obState.voice = (curVoice === "en-GB-SoniaNeural" || curVoice === "en-US-AriaNeural") ? curVoice : "en-GB-SoniaNeural";
+
+    document.getElementById("settings-modal")?.classList.add("hidden");
+    document.getElementById("onboarding-modal")?.classList.remove("hidden");
+    applyAppearance(obState.theme, obState.accent);
+    renderOnboardingStep();
+    initOnboardingHaru();
+  }
+
+  function closeOnboardingView() {
+    document.getElementById("onboarding-modal")?.classList.add("hidden");
+    document.getElementById("settings-modal")?.classList.remove("hidden");
+    try { obState.haruApp?.ticker?.stop(); } catch {}
+  }
+
+  async function finalizeOnboarding(useSkipDefaults = false) {
+    VoiceEngine.stopSpeaking();
+    const s = state.settings || defaultSettings();
+
+    if (useSkipDefaults) {
+      // Safe fallback defaults when skipping onboarding (never leave books empty!)
+      s.uiTheme = "system";
+      s.uiBorderColor = "blue";
+      s.enabledBooks = ["toefl", "blender"];
+      s.dailyFocusBooks = ["toefl", "blender"];
+      s.quizPackId = "toefl";
+      s.dailyNewWordsGoal = 10;
+      s.alwaysOnTop = true;
+      s.fullscreenDnd = true;
+      s.launchAtStartup = false;
+      if (!s.voice) s.voice = defaultSettings().voice;
+      s.voice.ttsProvider = "edge";
+      s.voice.edgeVoice = s.voice.edgeVoice || "en-GB-SoniaNeural";
+    } else {
+      const books = obState.books.length > 0 ? [...obState.books] : ["toefl"];
+      s.uiTheme = obState.theme;
+      s.uiBorderColor = obState.accent;
+      s.enabledBooks = books;
+      s.dailyFocusBooks = [...books];
+      s.quizPackId = books[0];
+      s.dailyNewWordsGoal = obState.dailyGoal;
+      s.alwaysOnTop = true;
+      s.fullscreenDnd = true;
+      if (!s.voice) s.voice = defaultSettings().voice;
+      s.voice.ttsProvider = "edge";
+      s.voice.edgeVoice = obState.voice;
+    }
+
+    s.hasCompletedOnboarding = true;
+    state.settings = s;
+    applyAppearance(s.uiTheme, s.uiBorderColor);
+    rebuildUntaughtDailyQueue();
+    await HostBridge.rpc("saveSettings", s);
+    try { obState.haruApp?.ticker?.stop(); } catch {}
+    HostBridge.completeOnboarding();
+  }
+
+  function setupOnboardingModal() {
+    // Allow dragging the borderless onboarding window by left pane or top bar
+    ["ob-drag-left", "ob-drag-top"].forEach((id) => {
+      const el = document.getElementById(id);
+      el?.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || e.target.closest("button, input, select")) return;
+        if (IS_SETTINGS_VIEW) HostBridge.settingsWinDragStart();
+      });
+      const endDrag = () => { if (IS_SETTINGS_VIEW) HostBridge.settingsWinDragEnd(); };
+      el?.addEventListener("pointerup", endDrag);
+      el?.addEventListener("pointercancel", endDrag);
+    });
+
+    // Step 1: Live theme & accent preview
+    document.querySelectorAll("[data-ob-theme]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        obState.theme = btn.dataset.obTheme || "system";
+        applyAppearance(obState.theme, obState.accent);
+        renderOnboardingStep();
+      });
+    });
+
+    document.querySelectorAll("[data-ob-accent]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        obState.accent = btn.dataset.obAccent || "blue";
+        applyAppearance(obState.theme, obState.accent);
+        renderOnboardingStep();
+      });
+    });
+
+    // Step 2: Multi-select learning books & daily goal
+    document.querySelectorAll("[data-ob-book]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.obBook;
+        if (!id) return;
+        const idx = obState.books.indexOf(id);
+        if (idx >= 0) {
+          if (obState.books.length <= 1) return; // keep at least 1 book selected
+          obState.books.splice(idx, 1);
+        } else {
+          obState.books.push(id);
+        }
+        renderOnboardingBooksPct();
+      });
+    });
+
+    document.querySelectorAll("[data-ob-goal]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        obState.dailyGoal = Number(btn.dataset.obGoal) || 10;
+        renderOnboardingStep();
+      });
+    });
+
+    // Step 3: Voice selection & greeting preview
+    document.querySelectorAll("[data-ob-voice]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        obState.voice = btn.dataset.obVoice || "en-GB-SoniaNeural";
+        renderOnboardingStep();
+      });
+    });
+
+    document.getElementById("btn-ob-preview-voice")?.addEventListener("click", async () => {
+      const btn = document.getElementById("btn-ob-preview-voice");
+      if (btn) btn.innerHTML = "<span>🔊 正在播报问候...</span>";
+      triggerObHaruExpression("f06");
+      const cfg = {
+        ...(state.settings?.voice || defaultSettings().voice),
+        ttsProvider: "edge",
+        edgeVoice: obState.voice
+      };
+      const greeting = obState.voice === "en-GB-SoniaNeural"
+        ? "Hello! I'm Haru with a British accent. Lovely to meet you, let's learn English together!"
+        : "Hi there! I'm Haru with an American accent. Super excited to practice English with you every day!";
+      await VoiceEngine.speak(greeting, cfg);
+      if (btn) btn.innerHTML = "<span>🔊 试听问候</span>";
+    });
+
+    // Navigation buttons
+    document.getElementById("btn-ob-prev")?.addEventListener("click", () => {
+      if (obState.step > 1) {
+        obState.step--;
+        renderOnboardingStep();
+      }
+    });
+
+    document.getElementById("btn-ob-next")?.addEventListener("click", () => {
+      if (obState.step < 3) {
+        obState.step++;
+        renderOnboardingStep();
+      } else {
+        finalizeOnboarding(false);
+      }
+    });
+
+    document.getElementById("btn-ob-skip")?.addEventListener("click", () => {
+      finalizeOnboarding(true);
+    });
   }
 
   window.addEventListener("DOMContentLoaded", boot);

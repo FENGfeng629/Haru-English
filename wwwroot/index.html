@@ -363,158 +363,164 @@
 
         <!-- Scrollable Bento Content Viewport -->
         <div class="cv-content">
-          <!-- ==================== PAGE 1: 总览与外观 ==================== -->
-          <div id="set-tab-overview" class="bento-grid">
-            <!-- Card 1: 外观与主题 -->
-            <section class="bento-card">
-              <div class="bento-head">
-                <div class="bento-head-left">
-                  <span class="bento-badge">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
-                  </span>
-                  <h3 class="bento-title">外观与主题</h3>
+          <!-- ==================== PAGE 1: 总览与外观 (双列独立 Flex 瀑布流) ==================== -->
+          <div id="set-tab-overview" class="bento-masonry">
+            <!-- Left Column: 外观与主题 + 桌宠形象 -->
+            <div class="bento-col">
+              <!-- Card 1: 外观与主题 -->
+              <section class="bento-card">
+                <div class="bento-head">
+                  <div class="bento-head-left">
+                    <span class="bento-badge">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+                    </span>
+                    <h3 class="bento-title">外观与主题</h3>
+                  </div>
                 </div>
-              </div>
-              <div class="bento-body">
-                <div class="seg-cards seg-3" role="group" aria-label="色彩模式">
-                  <button type="button" class="seg-card theme-seg-btn active" data-ui-theme="light">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-                    <span>浅色</span>
-                  </button>
-                  <button type="button" class="seg-card theme-seg-btn" data-ui-theme="dark">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-                    <span>深色</span>
-                  </button>
-                  <button type="button" class="seg-card theme-seg-btn" data-ui-theme="system">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>
-                    <span>跟随系统</span>
-                  </button>
-                </div>
+                <div class="bento-body">
+                  <div class="seg-cards seg-3" role="group" aria-label="色彩模式">
+                    <button type="button" class="seg-card theme-seg-btn active" data-ui-theme="light">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                      <span>浅色</span>
+                    </button>
+                    <button type="button" class="seg-card theme-seg-btn" data-ui-theme="dark">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                      <span>深色</span>
+                    </button>
+                    <button type="button" class="seg-card theme-seg-btn" data-ui-theme="system">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>
+                      <span>跟随系统</span>
+                    </button>
+                  </div>
 
-                <div class="bento-inline-row">
-                  <span class="bento-label">强调色</span>
-                  <div class="border-swatches" role="group" aria-label="精选强调色">
-                    <button type="button" class="border-swatch active" data-ui-border="blue" style="--sw:#2563EB" title="晴空蓝"></button>
-                    <button type="button" class="border-swatch" data-ui-border="pink" style="--sw:#E11D74" title="樱花粉"></button>
-                    <button type="button" class="border-swatch" data-ui-border="purple" style="--sw:#7C3AED" title="紫罗兰"></button>
-                    <button type="button" class="border-swatch" data-ui-border="green" style="--sw:#059669" title="翡翠绿"></button>
-                  </div>
-                </div>
-
-                <div class="bento-slider-block">
-                  <div class="bento-slider-head">
-                    <span class="bento-label">桌宠缩放比例</span>
-                    <span id="lbl-scale" class="s-value-badge">100%</span>
-                  </div>
-                  <input id="set-scale" type="range" min="0.45" max="1.6" step="0.05" value="1.0" />
-                </div>
-              </div>
-            </section>
-
-            <!-- Card 2: 窗口与防打扰 -->
-            <section class="bento-card">
-              <div class="bento-head">
-                <div class="bento-head-left">
-                  <span class="bento-badge">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>
-                  </span>
-                  <h3 class="bento-title">窗口与防打扰</h3>
-                </div>
-              </div>
-              <div class="bento-body bento-list">
-                <label class="bento-switch-row" for="set-topmost">
-                  <div>
-                    <div class="bento-row-title">置顶显示</div>
-                    <div class="bento-row-desc">让桌宠保持在桌面其他窗口之上</div>
-                  </div>
-                  <span class="s-switch"><input id="set-topmost" type="checkbox" /><span class="s-switch-track"></span></span>
-                </label>
-                <label class="bento-switch-row" for="set-lock">
-                  <div>
-                    <div class="bento-row-title">锁定桌宠位置</div>
-                    <div class="bento-row-desc">防止操作桌面时误拖拽移动角色</div>
-                  </div>
-                  <span class="s-switch"><input id="set-lock" type="checkbox" /><span class="s-switch-track"></span></span>
-                </label>
-                <label class="bento-switch-row" for="set-fullscreen-dnd">
-                  <div>
-                    <div class="bento-row-title">全屏自动隐身 / 勿扰</div>
-                    <div class="bento-row-desc">视频、游戏或演示全屏时自动隐藏并暂停抽查</div>
-                  </div>
-                  <span class="s-switch"><input id="set-fullscreen-dnd" type="checkbox" /><span class="s-switch-track"></span></span>
-                </label>
-                <label class="bento-switch-row" for="set-autostart">
-                  <div>
-                    <div class="bento-row-title">开机自动启动</div>
-                    <div class="bento-row-desc">登录 Windows 后自动在桌面启动 Haru 桌宠</div>
-                  </div>
-                  <span class="s-switch"><input id="set-autostart" type="checkbox" /><span class="s-switch-track"></span></span>
-                </label>
-              </div>
-            </section>
-
-            <!-- Card 3: 桌宠形象 -->
-            <section class="bento-card">
-              <div class="bento-head">
-                <div class="bento-head-left">
-                  <span class="bento-badge">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                  </span>
-                  <h3 class="bento-title">桌宠形象</h3>
-                </div>
-                <button type="button" id="btn-open-model-dialog" class="bento-head-btn">导入自定义模型</button>
-              </div>
-              <div class="bento-body">
-                <div class="model-preset-grid">
-                  <button type="button" class="model-preset-card active" data-model-preset="models/haru/haru_greeter_t03.model3.json">
-                    <span class="model-avatar">H</span>
-                    <div class="model-meta">
-                      <strong>Haru · 本地内置</strong>
-                      <span>秒开离线 · Cubism 4</span>
+                  <div class="bento-inline-row">
+                    <span class="bento-label">强调色</span>
+                    <div class="border-swatches" role="group" aria-label="精选强调色">
+                      <button type="button" class="border-swatch active" data-ui-border="blue" style="--sw:#2563EB" title="晴空蓝"></button>
+                      <button type="button" class="border-swatch" data-ui-border="pink" style="--sw:#E11D74" title="樱花粉"></button>
+                      <button type="button" class="border-swatch" data-ui-border="purple" style="--sw:#7C3AED" title="紫罗兰"></button>
+                      <button type="button" class="border-swatch" data-ui-border="green" style="--sw:#059669" title="翡翠绿"></button>
                     </div>
-                  </button>
-                  <button type="button" class="model-preset-card" data-model-preset="https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display/test/assets/haru/haru_greeter_t03.model3.json">
-                    <span class="model-avatar alt">C</span>
-                    <div class="model-meta">
-                      <strong>Haru · 云端镜像</strong>
-                      <span>jsDelivr 在线资源</span>
-                    </div>
-                  </button>
-                </div>
-                <div id="lbl-current-model" class="bento-hint-strip">当前模型：本地内置 Haru（无需联网）</div>
-              </div>
-            </section>
+                  </div>
 
-            <!-- Card 4: 全局快捷键 -->
-            <section class="bento-card">
-              <div class="bento-head">
-                <div class="bento-head-left">
-                  <span class="bento-badge">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.001M10 8h.001M14 8h.001M18 8h.001M8 12h.001M12 12h.001M16 12h.001M7 16h10"/></svg>
-                  </span>
-                  <h3 class="bento-title">全局快捷键</h3>
+                  <div class="bento-slider-block">
+                    <div class="bento-slider-head">
+                      <span class="bento-label">桌宠缩放比例</span>
+                      <span id="lbl-scale" class="s-value-badge">100%</span>
+                    </div>
+                    <input id="set-scale" type="range" min="0.45" max="1.6" step="0.05" value="1.0" />
+                  </div>
                 </div>
-                <button type="button" id="btn-reset-hotkeys" class="bento-head-btn">恢复默认</button>
-              </div>
-              <div class="bento-body bento-list">
-                <div class="bento-hotkey-row">
-                  <span class="bento-row-title">快速语音对话（Talk）</span>
-                  <button type="button" id="hk-talk" class="hotkey-cap" data-hotkey-key="talk" title="点击后按下组合键修改">Alt + T</button>
+              </section>
+
+              <!-- Card 3: 桌宠形象（双行舒展排布，完整展示不截断） -->
+              <section class="bento-card">
+                <div class="bento-head">
+                  <div class="bento-head-left">
+                    <span class="bento-badge">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    </span>
+                    <h3 class="bento-title">桌宠形象</h3>
+                  </div>
+                  <button type="button" id="btn-open-model-dialog" class="bento-head-btn">导入自定义模型</button>
                 </div>
-                <div class="bento-hotkey-row">
-                  <span class="bento-row-title">立即抽查单词（Quiz）</span>
-                  <button type="button" id="hk-quiz" class="hotkey-cap" data-hotkey-key="quiz" title="点击后按下组合键修改">Alt + Q</button>
+                <div class="bento-body">
+                  <div class="model-preset-grid">
+                    <button type="button" class="model-preset-card active" data-model-preset="models/haru/haru_greeter_t03.model3.json">
+                      <span class="model-avatar">H</span>
+                      <div class="model-meta">
+                        <strong>Haru · 本地内置</strong>
+                        <span>秒开离线 · Cubism 4</span>
+                      </div>
+                    </button>
+                    <button type="button" class="model-preset-card" data-model-preset="https://cdn.jsdelivr.net/gh/guansss/pixi-live2d-display/test/assets/haru/haru_greeter_t03.model3.json">
+                      <span class="model-avatar alt">C</span>
+                      <div class="model-meta">
+                        <strong>Haru · 云端镜像</strong>
+                        <span>jsDelivr 在线资源</span>
+                      </div>
+                    </button>
+                  </div>
+                  <div id="lbl-current-model" class="bento-hint-strip">当前模型：本地内置 Haru（无需联网）</div>
                 </div>
-                <div class="bento-hotkey-row">
-                  <span class="bento-row-title">快速专攻复习（Review）</span>
-                  <button type="button" id="hk-review" class="hotkey-cap" data-hotkey-key="review" title="点击后按下组合键修改">Alt + R</button>
+              </section>
+            </div>
+
+            <!-- Right Column: 窗口与防打扰 + 全局快捷键 -->
+            <div class="bento-col">
+              <!-- Card 2: 窗口与防打扰 -->
+              <section class="bento-card">
+                <div class="bento-head">
+                  <div class="bento-head-left">
+                    <span class="bento-badge">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>
+                    </span>
+                    <h3 class="bento-title">窗口与防打扰</h3>
+                  </div>
                 </div>
-                <div class="bento-hotkey-row">
-                  <span class="bento-row-title">显示 / 隐藏桌宠</span>
-                  <button type="button" id="hk-toggle" class="hotkey-cap" data-hotkey-key="togglePet" title="点击后按下组合键修改">Alt + H</button>
+                <div class="bento-body bento-list">
+                  <label class="bento-switch-row" for="set-topmost">
+                    <div>
+                      <div class="bento-row-title">置顶显示</div>
+                      <div class="bento-row-desc">让桌宠保持在桌面其他窗口之上</div>
+                    </div>
+                    <span class="s-switch"><input id="set-topmost" type="checkbox" /><span class="s-switch-track"></span></span>
+                  </label>
+                  <label class="bento-switch-row" for="set-lock">
+                    <div>
+                      <div class="bento-row-title">锁定桌宠位置</div>
+                      <div class="bento-row-desc">防止操作桌面时误拖拽移动角色</div>
+                    </div>
+                    <span class="s-switch"><input id="set-lock" type="checkbox" /><span class="s-switch-track"></span></span>
+                  </label>
+                  <label class="bento-switch-row" for="set-fullscreen-dnd">
+                    <div>
+                      <div class="bento-row-title">全屏自动隐身 / 勿扰</div>
+                      <div class="bento-row-desc">视频、游戏或演示全屏时自动隐藏并暂停抽查</div>
+                    </div>
+                    <span class="s-switch"><input id="set-fullscreen-dnd" type="checkbox" /><span class="s-switch-track"></span></span>
+                  </label>
+                  <label class="bento-switch-row" for="set-autostart">
+                    <div>
+                      <div class="bento-row-title">开机自动启动</div>
+                      <div class="bento-row-desc">登录 Windows 后自动在桌面启动 Haru 桌宠</div>
+                    </div>
+                    <span class="s-switch"><input id="set-autostart" type="checkbox" /><span class="s-switch-track"></span></span>
+                  </label>
                 </div>
-              </div>
-            </section>
+              </section>
+
+              <!-- Card 4: 全局快捷键 -->
+              <section class="bento-card">
+                <div class="bento-head">
+                  <div class="bento-head-left">
+                    <span class="bento-badge">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.001M10 8h.001M14 8h.001M18 8h.001M8 12h.001M12 12h.001M16 12h.001M7 16h10"/></svg>
+                    </span>
+                    <h3 class="bento-title">全局快捷键</h3>
+                  </div>
+                  <button type="button" id="btn-reset-hotkeys" class="bento-head-btn">恢复默认</button>
+                </div>
+                <div class="bento-body bento-list">
+                  <div class="bento-hotkey-row">
+                    <span class="bento-row-title">快速语音对话（Talk）</span>
+                    <button type="button" id="hk-talk" class="hotkey-cap" data-hotkey-key="talk" title="点击后按下组合键修改">Alt + T</button>
+                  </div>
+                  <div class="bento-hotkey-row">
+                    <span class="bento-row-title">立即抽查单词（Quiz）</span>
+                    <button type="button" id="hk-quiz" class="hotkey-cap" data-hotkey-key="quiz" title="点击后按下组合键修改">Alt + Q</button>
+                  </div>
+                  <div class="bento-hotkey-row">
+                    <span class="bento-row-title">快速专攻复习（Review）</span>
+                    <button type="button" id="hk-review" class="hotkey-cap" data-hotkey-key="review" title="点击后按下组合键修改">Alt + R</button>
+                  </div>
+                  <div class="bento-hotkey-row">
+                    <span class="bento-row-title">显示 / 隐藏桌宠</span>
+                    <button type="button" id="hk-toggle" class="hotkey-cap" data-hotkey-key="togglePet" title="点击后按下组合键修改">Alt + H</button>
+                  </div>
+                </div>
+              </section>
+            </div>
           </div>
 
           <!-- ==================== PAGE 2: 英语学习 ==================== -->

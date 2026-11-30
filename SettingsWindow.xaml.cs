@@ -37,6 +37,7 @@ public partial class SettingsWindow : Window
     private bool _isReady = false;
     private bool _hasPositioned = false;
     private bool _isOnboardingMode = false;
+    private bool _windowSizedForOnboarding = false;
     private bool _isMaximized = false;
     private bool _isDragging = false;
     private POINT _dragStartCursor;
@@ -69,16 +70,17 @@ public partial class SettingsWindow : Window
     {
         _pendingTab = string.IsNullOrWhiteSpace(tab) ? "overview" : tab;
         _pendingSubTab = subTab;
-        bool wasOnboarding = _isOnboardingMode;
+        bool needStandardSize = !_hasPositioned || _isOnboardingMode || _windowSizedForOnboarding || Width < 820 || Height < 600;
         _isOnboardingMode = false;
+        _windowSizedForOnboarding = false;
 
-        if (!_hasPositioned || wasOnboarding)
+        if (needStandardSize)
         {
             _hasPositioned = true;
             _isMaximized = false;
             var wa = SystemParameters.WorkArea;
-            double w = Math.Min(860, wa.Width - 28);
-            double h = Math.Min(620, wa.Height - 28);
+            double w = Math.Min(880, wa.Width - 28);
+            double h = Math.Min(660, wa.Height - 28);
             Width = w;
             Height = h;
             Left = wa.Left + Math.Round((wa.Width - w) / 2);
@@ -105,6 +107,7 @@ public partial class SettingsWindow : Window
         _pendingTab = "onboarding";
         _pendingSubTab = null;
         _isOnboardingMode = true;
+        _windowSizedForOnboarding = true;
         _isMaximized = false;
         _hasPositioned = true;
 
@@ -211,8 +214,8 @@ public partial class SettingsWindow : Window
     {
         _isMaximized = desired ?? !_isMaximized;
         var wa = SystemParameters.WorkArea;
-        double targetW = _isMaximized ? Math.Min(1040, wa.Width - 28) : Math.Min(860, wa.Width - 28);
-        double targetH = _isMaximized ? Math.Min(800, wa.Height - 28) : Math.Min(620, wa.Height - 28);
+        double targetW = _isMaximized ? Math.Min(1040, wa.Width - 28) : Math.Min(880, wa.Width - 28);
+        double targetH = _isMaximized ? Math.Min(800, wa.Height - 28) : Math.Min(660, wa.Height - 28);
         double centerX = Left + Width / 2;
         double centerY = Top + Height / 2;
 

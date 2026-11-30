@@ -2209,8 +2209,9 @@
     const body = document.getElementById("quiz-body");
     if (!body) return;
     body.classList.remove("quiz-body-enter");
-    void body.offsetWidth;
-    body.classList.add("quiz-body-enter");
+    requestAnimationFrame(() => {
+      body.classList.add("quiz-body-enter");
+    });
   }
 
   function setHeaderRestudyVisible(visible) {
@@ -2966,8 +2967,7 @@
         return { ...item, streak: keepStreak, status: keepStatus };
       });
       saveVocabProgress();
-      maybeCelebrateDailyGoal();
-      const { byBook } = buildAllEntriesIndex();
+      const { byBook } = buildAllEntriesIndex(true);
       launchQuizSession(quizItems, q.bookId, byBook.all, {
         isAntiForget: isReview,
         isDedicatedReview: isReview && !q.isConsolidatePrev,
@@ -3291,6 +3291,7 @@
     recordStudyStreakOnly();
     saveStats();
     maybeAutoCloudSync();
+    maybeCelebrateDailyGoal();
     updateDailyProgressBadges();
     updateChatHeaderBadges();
 

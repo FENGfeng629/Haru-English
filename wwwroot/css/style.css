@@ -4244,13 +4244,13 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .quiz-body.quiz-body-enter {
-  animation: quizCardFadeSlide 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: quizCardFadeSlide 0.15s ease-out both;
 }
 
 @keyframes quizCardFadeSlide {
   from {
-    opacity: 0;
-    transform: translateY(6px);
+    opacity: 0.94;
+    transform: translateY(3px);
   }
   to {
     opacity: 1;

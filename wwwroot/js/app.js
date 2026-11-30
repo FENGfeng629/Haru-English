@@ -370,17 +370,14 @@
     if (!formCfg || formCfg.ttsProvider === "webspeech") return;
     const items = [{ text: PREVIEW_SAMPLE_TEXT, voice: { ...formCfg } }];
     if (formCfg.ttsProvider === "edge") {
-      const sel = document.getElementById("set-edge-voice");
-      if (sel) {
-        Array.from(sel.options).forEach((opt) => {
-          if (opt.value && opt.value !== formCfg.edgeVoice) {
-            items.push({
-              text: PREVIEW_SAMPLE_TEXT,
-              voice: { ...formCfg, edgeVoice: opt.value },
-            });
-          }
-        });
-      }
+      CURATED_EDGE_VOICES.forEach((edgeVoice) => {
+        if (edgeVoice !== formCfg.edgeVoice) {
+          items.push({
+            text: PREVIEW_SAMPLE_TEXT,
+            voice: { ...formCfg, edgeVoice },
+          });
+        }
+      });
     }
     HostBridge.prewarmTts(items);
   }
@@ -4245,12 +4242,19 @@
     }
   }
 
+  const CURATED_EDGE_VOICES = ["en-GB-SoniaNeural", "en-US-AvaMultilingualNeural"];
+
+  function getSelectedEdgeVoice() {
+    const active = document.querySelector("[data-edge-voice].active");
+    const v = active?.dataset?.edgeVoice || state.settings?.voice?.edgeVoice || "en-GB-SoniaNeural";
+    return CURATED_EDGE_VOICES.includes(v) ? v : "en-GB-SoniaNeural";
+  }
+
   function updateEdgeAccentTag() {
-    const sel = document.getElementById("set-edge-voice");
+    const active = document.querySelector("[data-edge-voice].active");
     const tag = document.getElementById("edge-accent-tag");
-    if (!sel || !tag) return;
-    const opt = sel.options[sel.selectedIndex];
-    tag.textContent = opt?.dataset?.accent || "美音";
+    if (!tag) return;
+    tag.textContent = active?.dataset?.accent || (getSelectedEdgeVoice() === "en-GB-SoniaNeural" ? "英音" : "美音");
   }
 
   function syncModelPresetCards(modelUrl) {
@@ -4753,7 +4757,12 @@
       });
     });
 
-    document.getElementById("set-edge-voice")?.addEventListener("change", onVoiceChanged);
+    document.querySelectorAll("[data-edge-voice]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-edge-voice]").forEach((b) => b.classList.toggle("active", b === btn));
+        onVoiceChanged();
+      });
+    });
     document.getElementById("set-openai-voice")?.addEventListener("change", onVoiceChanged);
     document.getElementById("set-webspeech-voice")?.addEventListener("change", onVoiceChanged);
 
@@ -4791,7 +4800,7 @@
           if (reqId !== voicePreviewSeq || !st || !res || res.cancelled) return;
           if (res.provider === "edge") {
             st.className = "bento-hint-strip ok";
-            st.textContent = `正在播放 Edge 神经网络音色：${res.voice}`;
+            st.textContent = `正在播放 Microsoft Edge Neural TTS：${res.voice}`;
           } else if (res.provider === "openai") {
             st.className = "bento-hint-strip ok";
             st.textContent = `正在播放 OpenAI TTS：${res.voice}`;
@@ -5061,13 +5070,12 @@
     document.querySelectorAll("[data-tts-provider]").forEach((b) => {
       b.classList.toggle("active", b.dataset.ttsProvider === ttsProv);
     });
-    const edgeSel = document.getElementById("set-edge-voice");
-    const desiredEdgeVoice = s.voice.edgeVoice || "en-US-AnaNeural";
-    if (edgeSel) {
-      edgeSel.value = Array.from(edgeSel.options).some((o) => o.value === desiredEdgeVoice)
-        ? desiredEdgeVoice
-        : "en-US-AnaNeural";
-    }
+    const desiredEdgeVoice = CURATED_EDGE_VOICES.includes(s.voice.edgeVoice)
+      ? s.voice.edgeVoice
+      : "en-GB-SoniaNeural";
+    document.querySelectorAll("[data-edge-voice]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.edgeVoice === desiredEdgeVoice);
+    });
     updateEdgeAccentTag();
     document.getElementById("set-openai-voice").value = s.voice.openAiVoice || "nova";
     document.getElementById("set-webspeech-voice").value = s.voice.webSpeechVoice || "";
@@ -5156,7 +5164,7 @@
   function readVoiceForm() {
     return {
       ttsProvider: state.settings?.voice?.ttsProvider || "edge",
-      edgeVoice: document.getElementById("set-edge-voice")?.value || "en-US-AnaNeural",
+      edgeVoice: getSelectedEdgeVoice(),
       openAiVoice: document.getElementById("set-openai-voice")?.value || "nova",
       webSpeechVoice: document.getElementById("set-webspeech-voice")?.value || "",
       speechRate: Number(document.getElementById("set-rate")?.value || 1.0),
@@ -5458,7 +5466,7 @@
     obState.books = curEnabled.length > 0 ? curEnabled : ["toefl", "blender"];
     obState.dailyGoal = [5, 10, 15].includes(Number(s.dailyNewWordsGoal)) ? Number(s.dailyNewWordsGoal) : 10;
     const curVoice = s.voice?.edgeVoice;
-    obState.voice = (curVoice === "en-GB-SoniaNeural" || curVoice === "en-US-AriaNeural") ? curVoice : "en-GB-SoniaNeural";
+    obState.voice = CURATED_EDGE_VOICES.includes(curVoice) ? curVoice : "en-GB-SoniaNeural";
 
     document.getElementById("settings-modal")?.classList.add("hidden");
     document.getElementById("onboarding-modal")?.classList.remove("hidden");

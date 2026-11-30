@@ -1247,7 +1247,9 @@
     ["chat", "actions", "quiz"].forEach((id) => {
       document.getElementById(`${id}-panel`)?.classList.add("hidden");
     });
-    state.quiz = null;
+    if (!skipSync) {
+      state.quiz = null;
+    }
     state.activePanel = null;
     if (!skipSync) {
       syncDockActiveButtons();
@@ -2617,6 +2619,8 @@
       if (typeof VoiceEngine.prewarm === "function") {
         VoiceEngine.prewarm(reviewWords.map((x) => x.word), state.settings.voice);
       }
+      closeModals();
+      toggleFloatingPanel("quiz", true);
       state.quiz = {
         mode: "review_preview",
         bookId: activeBook,
@@ -2628,8 +2632,6 @@
         isConsolidatePrev: false,
         previewTitle: "专攻复习 · 考前速览"
       };
-      closeModals();
-      toggleFloatingPanel("quiz", true);
       HaruPet.performAction("friendly");
       renderWordListStage();
       return;
@@ -2700,10 +2702,16 @@
     }
 
     const { batches, totalWordsInBook, learnedOrMasteredCount } = ensureTodayBatch(activeBook);
+    const unseenCount = Math.max(0, totalWordsInBook - learnedOrMasteredCount);
+    const firstBatchLen = batches[0]?.length || 0;
+    HostBridge.log(
+      `[Quiz] selectedBook=${activeBook} totalInBook=${totalWordsInBook} unseenCount=${unseenCount} learnedCount=${learnedOrMasteredCount} todayBatch=${firstBatchLen} enabledBooks=${JSON.stringify(getEnabledBooks())}`
+    );
+
     if (!batches.length) {
       closeModals();
       toggleFloatingPanel("quiz", true);
-      if (totalWordsInBook > 0 && learnedOrMasteredCount >= totalWordsInBook) {
+      if (totalWordsInBook > 0 && unseenCount === 0 && learnedOrMasteredCount > 0) {
         renderCaughtUpCard(activeBook);
       } else {
         // Fallback: never show fake completion when totalWordsInBook === 0 or learnedOrMasteredCount === 0
@@ -2737,6 +2745,8 @@
       VoiceEngine.prewarm(words.map((x) => x.word), state.settings.voice);
     }
 
+    closeModals();
+    toggleFloatingPanel("quiz", true);
     state.quiz = {
       mode: "wordlist",
       bookId: activeBook,
@@ -2748,8 +2758,6 @@
       isConsolidatePrev: false,
       previewTitle: "今日词单"
     };
-    closeModals();
-    toggleFloatingPanel("quiz", true);
     HaruPet.performAction("friendly");
     renderWordListStage();
   }
@@ -2763,6 +2771,8 @@
     if (typeof VoiceEngine.prewarm === "function") {
       VoiceEngine.prewarm(questions.map((x) => x.word), state.settings.voice);
     }
+    closeModals();
+    toggleFloatingPanel("quiz", true);
     state.quiz = {
       mode: "quiz",
       isAntiForget,
@@ -2779,8 +2789,6 @@
       missed: [],
       answered: false
     };
-    closeModals();
-    toggleFloatingPanel("quiz", true);
     HaruPet.performAction("excited");
     renderQuizQuestion();
   }
@@ -2791,7 +2799,26 @@
     const prog = document.getElementById("quiz-progress-text");
     const titleEl = document.getElementById("quiz-card-title");
     if (!q || !q.words?.length) {
-      renderCaughtUpCard(resolveActiveQuizBook());
+      const book = resolveActiveQuizBook();
+      const { batches, totalWordsInBook, learnedOrMasteredCount } = ensureTodayBatch(book);
+      if (batches.length > 0) {
+        state.quiz = {
+          mode: "wordlist",
+          bookId: book,
+          batches,
+          batchIndex: 0,
+          words: batches[0],
+          maskZh: false,
+          isReviewPreview: false,
+          isConsolidatePrev: false,
+          previewTitle: "今日词单"
+        };
+        renderWordListStage();
+        return;
+      }
+      if (totalWordsInBook > 0 && learnedOrMasteredCount >= totalWordsInBook) {
+        renderCaughtUpCard(book);
+      }
       return;
     }
 

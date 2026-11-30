@@ -4531,6 +4531,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   border: 1px solid var(--border-subtle);
   box-shadow: 0 20px 48px rgba(15, 23, 42, 0.24);
   color: var(--text-primary);
+  pointer-events: auto;
   z-index: 950;
 }
 
@@ -4539,7 +4540,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .ob-left {
-  width: 244px;
+  width: 248px;
   flex-shrink: 0;
   background: var(--bg-soft);
   border-right: 1px solid var(--border-subtle);
@@ -4547,7 +4548,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   flex-direction: column;
   position: relative;
   overflow: hidden;
-  padding: 14px 14px 0;
+  padding: 12px 12px 0;
   cursor: grab;
   user-select: none;
 }
@@ -4579,9 +4580,9 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .ob-bubble-wrap {
-  margin-top: 10px;
-  padding: 10px 11px;
-  border-radius: 13px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
   background: var(--bg-card);
   border: 1.5px solid var(--accent-ring);
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
@@ -4620,8 +4621,8 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 .ob-haru-stage {
   flex: 1;
   position: relative;
-  min-height: 180px;
-  margin: 4px -14px 0;
+  min-height: 220px;
+  margin: 2px -12px 0;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -4629,8 +4630,8 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 #ob-haru-canvas {
-  width: 244px;
-  height: 250px;
+  width: 248px;
+  height: 278px;
   display: block;
 }
 

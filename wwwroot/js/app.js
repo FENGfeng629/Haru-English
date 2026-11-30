@@ -5351,8 +5351,8 @@
     try {
       const app = new PIXI.Application({
         view: canvas,
-        width: 244,
-        height: 250,
+        width: 248,
+        height: 278,
         backgroundAlpha: 0,
         autoDensity: true,
         resolution: Math.min(window.devicePixelRatio || 1, 2)
@@ -5362,10 +5362,10 @@
       const model = await PIXI.live2d.Live2DModel.from(modelUrl, { autoInteract: false });
       obState.haruModel = model;
       model.anchor.set(0.5, 0);
-      const fitScale = 244 / Math.max(1, model.internalModel?.originalWidth || 2400) * 1.92;
+      const fitScale = 248 / Math.max(1, model.internalModel?.originalWidth || 2400) * 1.42;
       model.scale.set(fitScale);
-      model.x = 122;
-      model.y = 14;
+      model.x = 124;
+      model.y = 4;
       app.stage.addChild(model);
       try { model.expression("f01"); } catch {}
     } catch (err) {

@@ -140,7 +140,7 @@
           </div>
           <div class="header-right-tools">
             <span id="chat-level-pill" class="level-pill" title="当前英语水平">B1</span>
-            <span id="study-time-pill" class="time-pill" title="今日专注时长">0m</span>
+            <span id="chat-progress-pill" class="time-pill" title="今日已完成词数">0/10 词</span>
             <button id="chat-clear-btn" class="icon-mini-btn" title="清空对话">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
             </button>
@@ -228,7 +228,7 @@
         </div>
       </div>
 
-      <!-- Proactive Idle / Manual Word Quiz Card (Unified Clash Verge Style) -->
+      <!-- Proactive Idle / Manual Word Quiz Card (2-Layer Compact Header + N-Word List + 2x2 Quiz) -->
       <div id="quiz-panel" class="floating-card quiz-panel hidden hit-zone">
         <div class="card-header">
           <div class="card-head-title">
@@ -236,14 +236,20 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>
             </span>
             <div>
-              <div id="quiz-card-title" class="card-title">每日喂词与复习</div>
-              <div id="quiz-progress-text" class="card-sub">今日进度 0 / 10</div>
+              <div id="quiz-card-title" class="card-title">今日词单</div>
+              <div id="quiz-progress-text" class="card-sub">今日已完成 0 / 10 词</div>
             </div>
           </div>
           <div class="header-right-tools">
-            <button type="button" id="btn-header-restudy" class="quiz-restudy-pill hidden" title="退出当前测验，先重新浏览本组单词再考">
+            <select id="quiz-book-select" class="quiz-book-select" aria-label="切换学习词库" title="切换词库">
+              <option value="toefl">托福 TOEFL</option>
+              <option value="blender">Blender 3D</option>
+              <option value="antigravity">Antigravity</option>
+              <option value="dev_compiler">编程与编译</option>
+            </select>
+            <button type="button" id="btn-header-restudy" class="quiz-restudy-pill hidden" title="退出当前测验，返回词单重新速览">
               <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-              <span>重看本组</span>
+              <span>重看</span>
             </button>
             <button class="close-btn" data-close="quiz" title="关闭">
               <svg viewBox="0 0 12 12" width="10" height="10"><line x1="2" y1="2" x2="10" y2="10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><line x1="10" y1="2" x2="2" y2="10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
@@ -252,18 +258,8 @@
         </div>
         <div class="quiz-mode-bar">
           <div class="seg-pills seg-2 quiz-mode-pills" role="tablist" aria-label="双轨学习模式">
-            <button type="button" class="seg-pill active" data-quiz-mode="learn" role="tab">今日学习</button>
+            <button type="button" class="seg-pill active" data-quiz-mode="learn" role="tab">今日词单</button>
             <button type="button" class="seg-pill" data-quiz-mode="review" role="tab">专攻复习 <span id="quiz-due-count" class="quiz-due-badge">0</span></button>
-          </div>
-        </div>
-        <div class="quiz-book-bar">
-          <div class="seg-pills quiz-book-pills flex-pills" role="group" aria-label="抽查词库切换">
-            <button type="button" class="seg-pill active" data-quiz-book="all">混合</button>
-            <button type="button" class="seg-pill" data-quiz-book="toefl">托福</button>
-            <button type="button" class="seg-pill" data-quiz-book="blender">Blender</button>
-            <button type="button" class="seg-pill" data-quiz-book="antigravity">Antigravity</button>
-            <button type="button" class="seg-pill" data-quiz-book="dev_compiler">编程</button>
-            <button type="button" class="seg-pill" data-quiz-book="weak">生词</button>
           </div>
         </div>
         <div id="quiz-body" class="quiz-body"></div>
@@ -315,13 +311,13 @@
         <div class="cv-status-card">
           <div class="cv-status-metrics">
             <div class="cv-metric">
-              <span class="cv-metric-label">今日进度</span>
+              <span class="cv-metric-label">今日已完成</span>
               <strong id="sb-today-words" class="cv-metric-val">0 / 10</strong>
             </div>
             <div class="cv-metric-sep"></div>
             <div class="cv-metric">
-              <span class="cv-metric-label">今日专注</span>
-              <strong id="sb-today-time" class="cv-metric-val">0m</strong>
+              <span class="cv-metric-label">连续学习</span>
+              <strong id="sb-streak-days" class="cv-metric-val">0 天</strong>
             </div>
           </div>
           <div class="cv-status-api">
@@ -1051,7 +1047,7 @@
                 <div class="data-mini-stats">
                   <div class="data-mini-pill"><span>生词记录</span><strong id="data-summary-words">0</strong></div>
                   <div class="data-mini-pill"><span>词库包</span><strong id="data-summary-packs">0</strong></div>
-                  <div class="data-mini-pill"><span>累计学习</span><strong id="data-summary-hours">0.0h</strong></div>
+                  <div class="data-mini-pill"><span>连续学习</span><strong id="data-summary-streak">0 天</strong></div>
                 </div>
 
                 <div class="bento-sub-label">本地 JSON 备份</div>

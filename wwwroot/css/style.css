@@ -4247,3 +4247,248 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
     transform: translateY(0);
   }
 }
+
+/* ==================== COMPACT HEADER BOOK SELECT, 2x2 QUIZ GRID & N-WORD LIST ==================== */
+.quiz-book-select {
+  height: 25px;
+  max-width: 108px;
+  padding: 0 20px 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-soft);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  text-overflow: ellipsis;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.quiz-book-select:hover,
+.quiz-book-select:focus {
+  border-color: var(--accent);
+}
+
+.quiz-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.quiz-opt-btn {
+  padding: 8px 9px;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 11.5px;
+  line-height: 1.32;
+  word-break: break-word;
+}
+
+.wordlist-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 7px;
+}
+
+.wordlist-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.wordlist-batch-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wl-nav-btn {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.wl-nav-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.wl-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.wl-batch-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  padding: 0 3px;
+  white-space: nowrap;
+}
+
+.wl-mask-toggle {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.wl-mask-toggle:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.wl-mask-toggle.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #FFFFFF;
+}
+
+.wordlist-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-right: 2px;
+}
+
+.wordlist-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  transition: border-color 0.15s ease, background 0.15s ease;
+  cursor: pointer;
+}
+
+.wordlist-item:hover {
+  border-color: var(--accent-ring);
+}
+
+.wordlist-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wordlist-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.wordlist-word {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.wordlist-phonetic {
+  font-size: 11px;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.wordlist-zh {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+  transition: filter 0.18s ease, opacity 0.18s ease;
+}
+
+.wordlist-shell.mask-zh .wordlist-item:not(.revealed) .wordlist-zh {
+  filter: blur(5px);
+  opacity: 0.55;
+  user-select: none;
+}
+
+.wordlist-shell.mask-zh .wordlist-item:hover .wordlist-zh,
+.wordlist-shell.mask-zh .wordlist-item.revealed .wordlist-zh {
+  filter: none;
+  opacity: 1;
+}
+
+.wordlist-say-btn {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-soft);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.wordlist-say-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.wordlist-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.wordlist-footer .primary-btn {
+  flex: 1;
+  height: 36px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.review-preview-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-ring);
+  border-radius: 8px;
+  padding: 5px 9px;
+  flex-shrink: 0;
+}

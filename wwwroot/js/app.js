@@ -1232,6 +1232,7 @@
     ["chat", "actions", "quiz"].forEach((id) => {
       document.getElementById(`${id}-panel`)?.classList.add("hidden");
     });
+    state.quiz = null;
     state.activePanel = null;
     if (!skipSync) {
       syncDockActiveButtons();
@@ -2136,6 +2137,18 @@
     return found ? found.name : "自定义词库";
   }
 
+  function resolveActiveQuizBook(bookOverride = null) {
+    const enabled = getEnabledBooks();
+    if (bookOverride && enabled.includes(bookOverride)) return bookOverride;
+    const saved = state.settings?.quizPackId;
+    if (saved && enabled.includes(saved)) return saved;
+    return enabled[0] || "toefl";
+  }
+
+  function getDailyBatchSize() {
+    return Math.max(5, Number(state.settings?.dailyNewWordsGoal) || 10);
+  }
+
   function syncQuizModeTabs(track) {
     const activeTrack = track || state.quizTrack || "learn";
     state.quizTrack = activeTrack;
@@ -2144,51 +2157,25 @@
     });
   }
 
-  function syncQuizBookButtons(activeBook, animateSlide = true) {
-    const target = activeBook || state.settings?.quizPackId || "all";
-    const container = document.querySelector(".quiz-book-pills");
-    const buttons = container ? Array.from(container.querySelectorAll("[data-quiz-book]")) : [];
-    const targetBtn = buttons.find((btn) => btn.dataset.quizBook === target);
-
-    // FLIP animation: smoothly slide the selected book capsule to the 1st position!
-    if (container && targetBtn && !targetBtn.classList.contains("hidden") && container.firstElementChild !== targetBtn) {
-      const visibleBtns = buttons.filter((b) => !b.classList.contains("hidden"));
-      const canAnimate = animateSlide && visibleBtns.length > 1 && container.offsetParent !== null;
-      const beforeLeft = new Map();
-      if (canAnimate) {
-        visibleBtns.forEach((b) => beforeLeft.set(b, b.getBoundingClientRect().left));
-      }
-
-      container.prepend(targetBtn);
-
-      if (canAnimate) {
-        visibleBtns.forEach((b) => {
-          const oldLeft = beforeLeft.get(b);
-          const newLeft = b.getBoundingClientRect().left;
-          const dx = oldLeft - newLeft;
-          if (Math.abs(dx) > 0.5) {
-            b.style.transition = "none";
-            b.style.transform = `translateX(${dx}px)`;
-          }
+  function syncQuizBookButtons(activeBook) {
+    const enabled = getEnabledBooks();
+    const target = resolveActiveQuizBook(activeBook);
+    const sel = document.getElementById("quiz-book-select");
+    if (sel) {
+      const prevOpts = Array.from(sel.options).map((o) => o.value).join(",");
+      const nextOpts = enabled.join(",");
+      if (prevOpts !== nextOpts) {
+        sel.innerHTML = "";
+        enabled.forEach((id) => {
+          const opt = document.createElement("option");
+          opt.value = id;
+          opt.textContent = getBookDisplayName(id);
+          sel.appendChild(opt);
         });
-        // Force reflow then play smooth spring slide
-        void container.offsetWidth;
-        visibleBtns.forEach((b) => {
-          b.style.transition = "transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)";
-          b.style.transform = "translateX(0)";
-        });
-        setTimeout(() => {
-          visibleBtns.forEach((b) => {
-            b.style.transition = "";
-            b.style.transform = "";
-          });
-        }, 360);
       }
+      sel.value = target;
     }
-
-    buttons.forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.quizBook === target);
-    });
+    return target;
   }
 
   function animateQuizBodyTransition() {
@@ -2217,19 +2204,21 @@
       batch.push(item);
     });
     if (!batch.length) return;
+    const isReview = !!q.isDedicatedReview || !!q.isConsolidatePrev;
+    const { batches } = getDailyBatchesForBook(q.bookId);
     state.quiz = {
-      mode: "teach",
-      isRestudy: true,
-      resumeAntiForget: !!q.isAntiForget,
-      resumeWarmup: !!q.isWarmup,
-      resumeDedicatedReview: !!q.isDedicatedReview,
+      mode: isReview ? "review_preview" : "wordlist",
       bookId: q.bookId,
-      batchNum: 1,
-      teachQueue: batch,
-      index: 0
+      batches,
+      batchIndex: Math.min(q.batchIndex || 0, Math.max(0, batches.length - 1)),
+      words: batch,
+      maskZh: false,
+      isReviewPreview: isReview,
+      isConsolidatePrev: !!q.isConsolidatePrev,
+      previewTitle: q.isConsolidatePrev ? "巩固上一批重点词" : (isReview ? "专攻复习 · 考前速览" : "今日词单")
     };
     HaruPet.performAction("friendly");
-    renderTeachCard();
+    renderWordListStage();
   }
 
   // ==================== MINI IDLE BUBBLE (NON-INTRUSIVE, 6s AUTO-FADE, 2H SNOOZE) ====================
@@ -2362,27 +2351,25 @@
       btn.addEventListener("click", () => {
         const nextTrack = btn.dataset.quizMode === "review" ? "review" : "learn";
         syncQuizModeTabs(nextTrack);
-        const curBook = state.settings?.quizPackId || "all";
+        const curBook = resolveActiveQuizBook();
         if (nextTrack === "review") {
           startReviewMode(curBook);
         } else {
-          startWordQuiz(curBook === "weak", false, curBook);
+          startWordQuiz(false, false, curBook);
         }
       });
     });
 
-    document.querySelectorAll("[data-quiz-book]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const nextBook = btn.dataset.quizBook || "all";
-        state.settings.quizPackId = nextBook;
-        syncQuizBookButtons(nextBook);
-        HostBridge.rpc("saveSettings", state.settings);
-        if (state.quizTrack === "review") {
-          startReviewMode(nextBook);
-        } else {
-          startWordQuiz(nextBook === "weak", false, nextBook);
-        }
-      });
+    document.getElementById("quiz-book-select")?.addEventListener("change", (e) => {
+      const nextBook = resolveActiveQuizBook(e.target.value);
+      state.settings.quizPackId = nextBook;
+      syncQuizBookButtons(nextBook);
+      HostBridge.rpc("saveSettings", state.settings);
+      if (state.quizTrack === "review") {
+        startReviewMode(nextBook);
+      } else {
+        startWordQuiz(false, false, nextBook);
+      }
     });
 
     const miniEl = document.getElementById("mini-idle-bubble");
@@ -2492,32 +2479,62 @@
     return list;
   }
 
+  function getDailyBatchesForBook(activeBook, ensureFirstBatch = true) {
+    const batchSize = getDailyBatchSize();
+    const { map } = buildAllEntriesIndex();
+    const vp = state.vocabProgress;
+    const collectBookQueue = () => {
+      const seen = new Set();
+      const items = [];
+      for (const k of vp.dailyQueue || []) {
+        if (seen.has(k)) continue;
+        const entry = map.get(k);
+        if (!entry || entry.bookId !== activeBook) continue;
+        seen.add(k);
+        items.push(entry);
+      }
+      return items;
+    };
+
+    let items = collectBookQueue();
+    if (ensureFirstBatch && items.length < batchSize) {
+      unlockExtraDailyWords(batchSize - items.length, activeBook);
+      items = collectBookQueue();
+    }
+
+    const batches = [];
+    for (let i = 0; i < items.length; i += batchSize) {
+      batches.push(items.slice(i, i + batchSize));
+    }
+    return { batches, batchSize };
+  }
+
   function startReviewMode(bookOverride = null, allowEarly = false) {
     hideMiniIdleBubble(true);
     ensureDailyActivePool(true);
     applyEnabledBooksVisibility();
-    const activeBook = bookOverride || state.settings?.quizPackId || "all";
+    const activeBook = syncQuizBookButtons(bookOverride);
     syncQuizModeTabs("review");
-    syncQuizBookButtons(activeBook);
 
-    const { map, byBook } = buildAllEntriesIndex();
+    const { map } = buildAllEntriesIndex();
     const due = collectDueReviewItems(activeBook, allowEarly);
     const seen = new Set(due.map((x) => x.word.toLowerCase()));
 
-    // Merge unmastered weak words into Concentrated Review pool
+    // Merge unmastered weak words of this book into Concentrated Review pool
     (state.weakWords || [])
       .filter((w) => !w.mastered && w.word && w.meaning)
       .forEach((w) => {
         const k = w.word.trim().toLowerCase();
         if (seen.has(k)) return;
         const entry = map.get(k);
-        if (activeBook !== "all" && activeBook !== "weak" && (entry?.bookId || w.bookId) !== activeBook) return;
+        const itemBook = entry?.bookId || w.bookId;
+        if (itemBook && itemBook !== activeBook) return;
         seen.add(k);
         const prog = getWordProgress(k);
         due.push({
           ...(entry || {
             id: w.id || "",
-            bookId: w.bookId || "weak",
+            bookId: itemBook || activeBook,
             word: w.word,
             phonetic: w.phonetic || "",
             pos: w.pos || "",
@@ -2536,7 +2553,26 @@
       });
 
     if (due.length > 0) {
-      launchQuizSession(due.slice(0, 8), activeBook, byBook.all, { isAntiForget: true, isDedicatedReview: true });
+      const batchSize = getDailyBatchSize();
+      const reviewWords = due.slice(0, Math.min(batchSize, 10));
+      if (typeof VoiceEngine.prewarm === "function") {
+        VoiceEngine.prewarm(reviewWords.map((x) => x.word), state.settings.voice);
+      }
+      state.quiz = {
+        mode: "review_preview",
+        bookId: activeBook,
+        batches: [],
+        batchIndex: 0,
+        words: reviewWords,
+        maskZh: false,
+        isReviewPreview: true,
+        isConsolidatePrev: false,
+        previewTitle: "专攻复习 · 考前速览"
+      };
+      closeModals();
+      toggleFloatingPanel("quiz", true);
+      HaruPet.performAction("friendly");
+      renderWordListStage();
       return;
     }
 
@@ -2553,10 +2589,10 @@
     body.innerHTML = `
       <div class="quiz-caughtup-box">
         <div class="quiz-caughtup-title">✨ 当前没有到期的复习词</div>
-        <div class="quiz-caughtup-sub">${st.earliestNextReviewAt ? `下一批到期：${formatRelativeReviewTime(st.earliestNextReviewAt)}` : "先在「今日学习」中认识几个新词吧！"}</div>
+        <div class="quiz-caughtup-sub">${st.earliestNextReviewAt ? `下一批到期：${formatRelativeReviewTime(st.earliestNextReviewAt)}` : "先在「今日词单」中认识一批新词吧！"}</div>
         <div class="toolbar-row" style="justify-content:center;gap:8px;flex-wrap:wrap;">
-          ${st.activeCount > 0 ? `<button type="button" id="btn-review-early" class="primary-btn">提前巩固已学词</button>` : ""}
-          <button type="button" id="btn-go-learn" class="secondary-btn">切回今日学习</button>
+          ${st.activeCount > 0 ? `<button type="button" id="btn-review-early" class="primary-btn">提前速览已学词</button>` : ""}
+          <button type="button" id="btn-go-learn" class="secondary-btn">切回今日词单</button>
         </div>
       </div>
     `;
@@ -2564,8 +2600,6 @@
     document.getElementById("btn-go-learn")?.addEventListener("click", () => startWordQuiz(false, false, activeBook));
     HostBridge.reportHitRects();
   }
-
-  const BATCH_SIZE = 5;
 
   function startWordQuiz(weakOnly = false, isProactiveIdle = false, bookOverride = null, options = {}) {
     if (isProactiveIdle) {
@@ -2575,85 +2609,62 @@
     hideMiniIdleBubble(true);
     ensureDailyActivePool(true);
     applyEnabledBooksVisibility();
-    const activeBook = bookOverride || (weakOnly ? "weak" : (state.settings?.quizPackId || "all"));
-    syncQuizModeTabs(weakOnly ? "review" : "learn");
-    syncQuizBookButtons(activeBook);
 
-    const { byBook } = buildAllEntriesIndex();
-    const allowEarly = !!options.earlyReview;
+    const activeBook = syncQuizBookButtons(bookOverride);
+    if (weakOnly) {
+      startReviewMode(activeBook, true);
+      return;
+    }
 
-    // 1. If user chose "weak" OR earlyReview is requested, launch spaced-repetition Quiz directly
-    if (activeBook === "weak" || allowEarly) {
-      const reviewPool = collectDueReviewItems(activeBook, true);
-      if (reviewPool.length > 0) {
-        launchQuizSession(reviewPool.slice(0, 5), activeBook, byBook.all, { isAntiForget: true });
-        return;
-      }
+    syncQuizModeTabs("learn");
+    const { batches } = getDailyBatchesForBook(activeBook, true);
+    if (!batches.length) {
       closeModals();
       toggleFloatingPanel("quiz", true);
       renderCaughtUpCard(activeBook);
       return;
     }
 
-    // 2. Dual-Track Interleave: Before starting a 5-word new batch in "今日学习",
-    //    auto-interleave AT MOST 3 due review words as warm-up (capped at 3 so backlog never overwhelms!)
-    if (!options.skipWarmup) {
-      const dueWarmup = collectDueReviewItems(activeBook, false).slice(0, 3);
-      if (dueWarmup.length > 0) {
-        launchQuizSession(dueWarmup, activeBook, byBook.all, { isWarmup: true });
-        return;
-      }
+    // Default to requested batchIndex, or the first batch with unseen words, or the latest batch
+    let batchIndex = typeof options.batchIndex === "number" ? options.batchIndex : -1;
+    if (batchIndex < 0 || batchIndex >= batches.length) {
+      batchIndex = batches.findIndex((b) =>
+        b.some((w) => {
+          const p = getWordProgress(w.word);
+          return !p || p.status === "unseen";
+        })
+      );
+      if (batchIndex < 0) batchIndex = batches.length - 1;
     }
 
-    // 3. Check today's unseen words -> 5-word batch Browse -> Immediate 5-question Quiz!
-    let unseenToday = collectUnseenDailyItems(activeBook);
-    if (unseenToday.length === 0 && ALL_BUILTIN_BOOKS.includes(activeBook) && options.autoUnlockBook !== false) {
-      const st = getDailyProgressStats(activeBook);
-      if (st.activeCount === 0) {
-        unlockExtraDailyWords(BATCH_SIZE, activeBook);
-        unseenToday = collectUnseenDailyItems(activeBook);
-      }
+    const words = batches[batchIndex] || batches[0];
+    if (typeof VoiceEngine.prewarm === "function") {
+      VoiceEngine.prewarm(words.map((x) => x.word), state.settings.voice);
     }
 
-    if (unseenToday.length > 0) {
-      const batch = unseenToday.slice(0, BATCH_SIZE);
-      const st = getDailyProgressStats("all");
-      const batchNum = Math.floor(st.taughtToday / BATCH_SIZE) + 1;
-      if (typeof VoiceEngine.prewarm === "function") {
-        VoiceEngine.prewarm(batch.map((x) => x.word), state.settings.voice);
-      }
-      state.quiz = {
-        mode: "teach",
-        bookId: activeBook,
-        batchNum,
-        teachQueue: batch,
-        index: 0
-      };
-      closeModals();
-      toggleFloatingPanel("quiz", true);
-      HaruPet.performAction("friendly");
-      renderTeachCard();
-      return;
-    }
-
-    // 4. Today's daily quota is done -> automatically enter Anti-Forgetting Review Mode
-    const antiForgetPool = collectDueReviewItems(activeBook, false);
-    const fallbackLearned = antiForgetPool.length > 0 ? antiForgetPool : collectDueReviewItems(activeBook, true);
-    if (fallbackLearned.length > 0) {
-      launchQuizSession(fallbackLearned.slice(0, 5), activeBook, byBook.all, { isAntiForget: true });
-      return;
-    }
-
-    // 5. All caught up
+    state.quiz = {
+      mode: "wordlist",
+      bookId: activeBook,
+      batches,
+      batchIndex,
+      words,
+      maskZh: false,
+      isReviewPreview: false,
+      isConsolidatePrev: false,
+      previewTitle: "今日词单"
+    };
     closeModals();
     toggleFloatingPanel("quiz", true);
-    renderCaughtUpCard(activeBook);
+    HaruPet.performAction("friendly");
+    renderWordListStage();
   }
 
   function launchQuizSession(questions, activeBook, allPool, opts = {}) {
     const isAntiForget = typeof opts === "boolean" ? opts : !!opts.isAntiForget;
     const isWarmup = typeof opts === "object" ? !!opts.isWarmup : false;
     const isDedicatedReview = typeof opts === "object" ? !!opts.isDedicatedReview : false;
+    const isConsolidatePrev = typeof opts === "object" ? !!opts.isConsolidatePrev : false;
+    const batchIndex = typeof opts === "object" && typeof opts.batchIndex === "number" ? opts.batchIndex : 0;
     if (typeof VoiceEngine.prewarm === "function") {
       VoiceEngine.prewarm(questions.map((x) => x.word), state.settings.voice);
     }
@@ -2662,6 +2673,8 @@
       isAntiForget,
       isWarmup,
       isDedicatedReview,
+      isConsolidatePrev,
+      batchIndex,
       bookId: activeBook,
       questions: questions.map((x) => ({ ...x, _isRetry: false })),
       initialCount: questions.length,
@@ -2677,137 +2690,166 @@
     renderQuizQuestion();
   }
 
-  function renderTeachCard() {
+  function renderWordListStage() {
     const q = state.quiz;
     const body = document.getElementById("quiz-body");
     const prog = document.getElementById("quiz-progress-text");
     const titleEl = document.getElementById("quiz-card-title");
-
-    if (!q || !q.teachQueue || q.teachQueue.length === 0) {
-      startWordQuiz(false, false, q?.bookId || "all", { autoUnlockBook: false });
+    if (!q || !q.words?.length) {
+      renderCaughtUpCard(resolveActiveQuizBook());
       return;
     }
-    if (q.index >= q.teachQueue.length) q.index = q.teachQueue.length - 1;
-    if (q.index < 0) q.index = 0;
 
-    const cur = q.teachQueue[q.index];
-    const totalInBatch = q.teachQueue.length;
-    const isLast = q.index === totalInBatch - 1;
-    const isSoftwareBook = cur.bookId === "blender" || cur.bookId === "antigravity" || (cur.bookId === "dev_compiler" && !!cur.shortcut);
-    const bookName = getBookDisplayName(cur.bookId);
+    const stAll = getDailyProgressStats("all");
+    const isReview = !!q.isReviewPreview;
+    const totalBatches = q.batches?.length || 1;
+    const curBatchIdx = q.batchIndex || 0;
 
-    if (titleEl) titleEl.textContent = q.isRestudy ? "重新浏览本组词" : "Haru 每日喂词";
+    if (titleEl) titleEl.textContent = q.previewTitle || (isReview ? "专攻复习 · 考前速览" : "今日词单");
     setHeaderRestudyVisible(false);
-    if (prog) prog.textContent = q.isRestudy
-      ? `重看复习 · ${q.index + 1} / ${totalInBatch} · ${bookName}`
-      : `第 ${q.batchNum || 1} 组 · ${q.index + 1} / ${totalInBatch} · ${bookName}`;
+    if (prog) {
+      prog.textContent = isReview
+        ? `待复习 ${q.words.length} 词 · 先过一遍再开考`
+        : `今日已完成 ${stAll.taughtToday} / ${stAll.goal} 词 · 第 ${curBatchIdx + 1} 批`;
+    }
 
-    const metaBadges = [];
-    if (!isSoftwareBook && cur.pos) metaBadges.push(`<span class="quiz-cat-badge">${escapeHtml(cur.pos)}</span>`);
-    if (cur.category) metaBadges.push(`<span class="quiz-cat-badge">${escapeHtml(cur.category)}</span>`);
+    const rowsHtml = q.words.map((item, idx) => {
+      const isSoftwareBook = item.bookId === "blender" || item.bookId === "antigravity" || (item.bookId === "dev_compiler" && !!item.shortcut);
+      const badgeHtml = item.shortcut
+        ? `<kbd class="word-kbd" title="快捷键 / 命令">${escapeHtml(item.shortcut)}</kbd>`
+        : (!isSoftwareBook && item.phonetic ? `<span class="wordlist-phonetic">${escapeHtml(item.phonetic)}</span>` : "");
+      return `
+        <div class="wordlist-item" data-wl-idx="${idx}" title="点击朗读 / 切换显示中文">
+          <div class="wordlist-main">
+            <div class="wordlist-top">
+              <span class="wordlist-word">${escapeHtml(item.word)}</span>
+              ${badgeHtml}
+            </div>
+            <div class="wordlist-zh">${escapeHtml(item.meaning || "")}</div>
+          </div>
+          <button type="button" class="wordlist-say-btn" data-wl-say="${idx}" title="朗读发音">${SPEAKER_SVG}</button>
+        </div>
+      `;
+    }).join("");
+
+    const toolbarLeftHtml = isReview
+      ? `<span class="wl-batch-label">考前速览 · 共 ${q.words.length} 词</span>`
+      : `
+        <div class="wordlist-batch-nav">
+          <button type="button" id="btn-batch-prev" class="wl-nav-btn" ${curBatchIdx <= 0 ? "disabled" : ""}>← 上一批</button>
+          <span class="wl-batch-label">第 ${curBatchIdx + 1}/${totalBatches} 批</span>
+          <button type="button" id="btn-batch-next" class="wl-nav-btn" ${curBatchIdx >= totalBatches - 1 ? "disabled" : ""}>下一批 →</button>
+        </div>
+      `;
+
+    const primaryCtaLabel = q.isConsolidatePrev
+      ? `过完了，开始巩固抽查 (${q.words.length}题)`
+      : isReview
+      ? `过完了，开始抽查 (${q.words.length}题)`
+      : `立刻开考 (${q.words.length}题)`;
 
     body.innerHTML = `
-      <div class="teach-card">
-        <div class="quiz-word-box">
-          <div class="quiz-word" style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;">
-            <span>${escapeHtml(cur.word)}</span>
-            ${cur.shortcut ? `<kbd class="word-kbd" title="快捷键 / 命令">${escapeHtml(cur.shortcut)}</kbd>` : ""}
-            <button id="teach-say-btn" class="icon-mini-btn" title="发音">${SPEAKER_SVG}</button>
-          </div>
-          ${!isSoftwareBook && cur.phonetic ? `<div class="quiz-phonetic">${escapeHtml(cur.phonetic)}</div>` : ""}
-          ${cur.uiLocation ? `<div class="ui-loc-badge">📍 ${escapeHtml(cur.uiLocation)}</div>` : ""}
-          ${metaBadges.length ? `<div class="quiz-meta-badges">${metaBadges.join("")}</div>` : ""}
-          <div class="teach-meaning">${escapeHtml(cur.meaning)}</div>
-          ${cur.example ? `
-            <div class="teach-example-box">
-              <div class="teach-example-en">"${escapeHtml(cur.example)}"</div>
-              ${cur.exampleZh ? `<div class="teach-example-zh">${escapeHtml(cur.exampleZh)}</div>` : ""}
-            </div>
-          ` : ""}
+      <div id="wordlist-shell" class="wordlist-shell${q.maskZh ? " mask-zh" : ""}">
+        <div class="wordlist-toolbar">
+          ${toolbarLeftHtml}
+          <button type="button" id="btn-toggle-mask-zh" class="wl-mask-toggle${q.maskZh ? " active" : ""}" title="遮住中文释义自测，悬停或点击词条查看">
+            ${q.maskZh ? "👁 显示中文" : "🙈 遮住中文自测"}
+          </button>
         </div>
-        <div class="teach-nav-row">
-          <button type="button" id="btn-teach-prev" class="teach-btn-prev" ${q.index === 0 ? "disabled" : ""}>← 上一个</button>
-          <button type="button" id="btn-teach-next" class="teach-btn-next">${isLast ? `立刻开考 (${totalInBatch}题)` : "下一个 →"}</button>
-        </div>
-        <div class="teach-skip-row">
-          <button type="button" id="btn-teach-skip-one" class="teach-btn-skip-one">太简单，跳过此词</button>
+        ${isReview ? `<div class="review-preview-hint">先快速扫一遍旧词记忆（可点右上角「遮住中文自测」），准备好后点击下方开考！</div>` : ""}
+        <div class="wordlist-scroll">${rowsHtml}</div>
+        <div class="wordlist-footer">
+          <button type="button" id="btn-start-batch-quiz" class="primary-btn">${primaryCtaLabel}</button>
         </div>
       </div>
     `;
+    body.scrollTop = 0;
+    animateQuizBodyTransition();
 
-    document.getElementById("teach-say-btn").onclick = () => VoiceEngine.speak(cur.word, state.settings.voice);
-    if (state.settings.autoSpeak) VoiceEngine.speak(cur.word, state.settings.voice);
+    // Wire per-row click (reveal meaning in mask mode) and speaker icon
+    body.querySelectorAll(".wordlist-item").forEach((row) => {
+      row.addEventListener("click", () => {
+        const idx = Number(row.dataset.wlIdx);
+        const item = q.words[idx];
+        if (!item) return;
+        if (q.maskZh) row.classList.toggle("revealed");
+        VoiceEngine.speak(item.word, state.settings.voice);
+      });
+    });
+    body.querySelectorAll(".wordlist-say-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.dataset.wlSay);
+        const item = q.words[idx];
+        if (item) VoiceEngine.speak(item.word, state.settings.voice);
+      });
+    });
 
-    document.getElementById("btn-teach-prev").onclick = () => {
-      if (q.index > 0) {
-        q.index--;
-        renderTeachCard();
+    // Wire "遮住中文自测" toggle
+    document.getElementById("btn-toggle-mask-zh")?.addEventListener("click", () => {
+      q.maskZh = !q.maskZh;
+      const shell = document.getElementById("wordlist-shell");
+      const btn = document.getElementById("btn-toggle-mask-zh");
+      if (shell) shell.classList.toggle("mask-zh", q.maskZh);
+      if (btn) {
+        btn.classList.toggle("active", q.maskZh);
+        btn.textContent = q.maskZh ? "👁 显示中文" : "🙈 遮住中文自测";
       }
-    };
-
-    document.getElementById("btn-teach-next").onclick = () => {
-      markUserInteraction();
-      recordActiveStudySeconds(10);
-      if (!isLast) {
-        q.index++;
-        renderTeachCard();
-      } else {
-        // Step 2: Mark all browsed words in this batch as learning (seenCount++) and IMMEDIATELY quiz them!
-        const nowIso = new Date().toISOString();
-        const quizItems = q.teachQueue.map((item) => {
-          const prev = getWordProgress(item.word);
-          const keepStreak = q.isRestudy ? (prev?.streak || 0) : 0;
-          const keepStatus = q.isRestudy && prev?.status && prev.status !== "unseen" ? prev.status : "learning";
-          upsertWordProgress(item, {
-            status: keepStatus,
-            seenCount: (prev?.seenCount || 0) + 1,
-            streak: keepStreak,
-            nextReviewAt: Date.now(),
-            lastReviewedAt: nowIso
-          });
-          return { ...item, streak: keepStreak, status: keepStatus };
-        });
-        saveVocabProgress();
-        maybeCelebrateDailyGoal();
-        const { byBook } = buildAllEntriesIndex();
-        launchQuizSession(quizItems, q.bookId, byBook.all, {
-          isAntiForget: !!q.resumeAntiForget,
-          isWarmup: !!q.resumeWarmup,
-          isDedicatedReview: !!q.resumeDedicatedReview
-        });
+      if (!q.maskZh) {
+        body.querySelectorAll(".wordlist-item.revealed").forEach((el) => el.classList.remove("revealed"));
       }
-    };
+    });
 
-    // Single-word skip ONLY (marks current word mastered & pulls 1 replacement if available; NO skip-all!)
-    document.getElementById("btn-teach-skip-one").onclick = () => {
+    // Wire batch prev / next navigation
+    document.getElementById("btn-batch-prev")?.addEventListener("click", () => {
+      if (q.batchIndex > 0) {
+        q.batchIndex--;
+        q.words = q.batches[q.batchIndex];
+        renderWordListStage();
+      }
+    });
+    document.getElementById("btn-batch-next")?.addEventListener("click", () => {
+      if (q.batchIndex < q.batches.length - 1) {
+        q.batchIndex++;
+        q.words = q.batches[q.batchIndex];
+        renderWordListStage();
+      }
+    });
+
+    // Wire primary CTA -> launch 2x2 quiz!
+    document.getElementById("btn-start-batch-quiz")?.addEventListener("click", () => {
       markUserInteraction();
-      const prev = getWordProgress(cur.word);
-      upsertWordProgress(cur, {
-        status: "mastered",
-        seenCount: (prev?.seenCount || 0) + 1,
-        streak: 3,
-        nextReviewAt: 0,
-        lastReviewedAt: new Date().toISOString()
+      recordStudyStreakOnly();
+      const nowIso = new Date().toISOString();
+      const quizItems = q.words.map((item) => {
+        const prev = getWordProgress(item.word);
+        const keepStreak = isReview ? (prev?.streak || 0) : (prev && prev.status !== "unseen" ? (prev.streak || 0) : 0);
+        const keepStatus = prev && prev.status !== "unseen" ? prev.status : "learning";
+        upsertWordProgress(item, {
+          status: keepStatus,
+          seenCount: (prev?.seenCount || 0) + 1,
+          streak: keepStreak,
+          nextReviewAt: prev?.nextReviewAt || Date.now(),
+          lastReviewedAt: nowIso
+        });
+        return { ...item, streak: keepStreak, status: keepStatus };
       });
       saveVocabProgress();
       maybeCelebrateDailyGoal();
-
-      const batchKeys = new Set(q.teachQueue.map((x) => x.word.toLowerCase()));
-      const replacement = collectUnseenDailyItems(q.bookId).find((x) => !batchKeys.has(x.word.toLowerCase()));
-      if (replacement) {
-        q.teachQueue[q.index] = replacement;
-        if (typeof VoiceEngine.prewarm === "function") {
-          VoiceEngine.prewarm([replacement.word], state.settings.voice);
-        }
-      } else {
-        q.teachQueue.splice(q.index, 1);
-        if (q.index >= q.teachQueue.length) q.index = Math.max(0, q.teachQueue.length - 1);
-      }
-      HaruPet.performAction("wink");
-      renderTeachCard();
-    };
+      const { byBook } = buildAllEntriesIndex();
+      launchQuizSession(quizItems, q.bookId, byBook.all, {
+        isAntiForget: isReview,
+        isDedicatedReview: isReview && !q.isConsolidatePrev,
+        isConsolidatePrev: !!q.isConsolidatePrev,
+        batchIndex: curBatchIdx
+      });
+    });
 
     HostBridge.reportHitRects();
+  }
+
+  function renderTeachCard() {
+    renderWordListStage();
   }
 
   function renderCaughtUpCard(activeBook) {
@@ -3132,9 +3174,11 @@
     const ratio = total > 0 ? score / total : 1;
 
     state.stats.quizzesCompleted++;
+    recordStudyStreakOnly();
     saveStats();
     maybeAutoCloudSync();
     updateDailyProgressBadges();
+    updateChatHeaderBadges();
 
     let enMsg, zhMsg, action;
     if (score === total) {
@@ -3143,54 +3187,127 @@
       zhMsg = `哇！全对啦（${score}/${total}）！答对的词已自动拉长复习间隔，Haru 为你骄傲！🎉`;
     } else if (ratio >= 0.5) {
       action = "happy";
-      enMsg = `Nice work! You got ${score} out of ${total}. I'll re-test the missed word in 10 minutes!`;
-      zhMsg = `不错哦（${score}/${total}）！答错的词已安排 10 分钟后再次巩固并收入生词本！`;
+      enMsg = `Nice work! You got ${score} out of ${total}. Missed words are saved for spaced review!`;
+      zhMsg = `不错哦（${score}/${total}）！答错的词已收入复习池，稍后巩固一次就能牢牢记住！`;
     } else {
       action = "shy";
       enMsg = `Don't worry! Getting ${score} out of ${total} is part of learning. We'll review them again soon!`;
-      zhMsg = `别灰心呀（${score}/${total}）！答错的词已重置并安排 10 分钟后再复习，很快就能记住！💕`;
+      zhMsg = `别灰心呀（${score}/${total}）！错词已自动标记，多刷两遍很快就能记住！💕`;
     }
 
     HaruPet.performAction(action);
-    showBubble(enMsg, zhMsg, { badge: score === total ? "🏆 Perfect!" : "💪 Keep Going!", speak: true, duration: 10000 });
+    showBubble(enMsg, zhMsg, { badge: score === total ? "🏆 Perfect!" : "💪 Keep Going!", speak: true, duration: 9000 });
 
     setHeaderRestudyVisible(false);
-    const nextBtnLabel = q.isWarmup ? "进入今日新词 (5词)" : (q.isDedicatedReview ? "继续专攻复习" : "继续学习");
     const body = document.getElementById("quiz-body");
+    const batchSize = getDailyBatchSize();
+    const isDailyBatch = !q.isDedicatedReview && !q.isConsolidatePrev;
+    const curBatchIdx = typeof q.batchIndex === "number" ? q.batchIndex : 0;
+    const { batches } = getDailyBatchesForBook(q.bookId, false);
+    const hasPrevBatch = isDailyBatch && curBatchIdx >= 1 && batches[curBatchIdx - 1]?.length > 0;
+
+    let rollingHintHtml = "";
+    let actionsHtml = "";
+
+    if (hasPrevBatch) {
+      // Batch 2+ completed: actively prompt & prioritize consolidating previous batch key words!
+      rollingHintHtml = `<div class="review-preview-hint" style="margin:6px 0 8px;">🔥 已完成第 ${curBatchIdx + 1} 批！建议趁热巩固上一批（第 ${curBatchIdx} 批）重点词，防遗忘效果翻倍！</div>`;
+      actionsHtml = `
+        <button type="button" id="btn-consolidate-prev" class="primary-btn">巩固上一批重点词</button>
+        <button type="button" id="btn-add-next-batch" class="secondary-btn">加练下一批 (+${batchSize})</button>
+      `;
+    } else if (isDailyBatch) {
+      // Batch 1 completed: offer +N next batch
+      actionsHtml = `
+        <button type="button" id="btn-add-next-batch" class="primary-btn">加练下一批 (+${batchSize})</button>
+        <button type="button" id="btn-review-cur-batch" class="secondary-btn">回看本批词单</button>
+      `;
+    } else if (q.isConsolidatePrev) {
+      actionsHtml = `
+        <button type="button" id="btn-add-next-batch" class="primary-btn">加练下一批 (+${batchSize})</button>
+        <button type="button" id="quiz-back-list-btn" class="secondary-btn">返回今日词单</button>
+      `;
+    } else {
+      actionsHtml = `
+        <button type="button" id="quiz-again-btn" class="primary-btn">继续专攻复习</button>
+        <button type="button" id="quiz-close-btn" class="secondary-btn">完成</button>
+      `;
+    }
+
     body.innerHTML = `
       <div class="quiz-summary">
         <div class="quiz-score-big">${score} / ${total}</div>
-        <p style="margin:8px 0;font-size:13px;color:var(--text-main);">${escapeHtml(zhMsg)}</p>
-        ${q.missed.length ? `<p style="font-size:12px;color:var(--accent);margin-bottom:10px;">已记入生词本：${q.missed.map((m) => escapeHtml(m.word)).join(", ")}</p>` : ""}
-        <div class="toolbar-row" style="justify-content:center;margin-top:10px;">
-          <button id="quiz-again-btn" class="primary-btn">${nextBtnLabel}</button>
-          <button id="quiz-close-btn" class="secondary-btn">完成</button>
+        <p style="margin:6px 0;font-size:12.5px;color:var(--text-main);">${escapeHtml(zhMsg)}</p>
+        ${q.missed.length ? `<p style="font-size:11.5px;color:var(--accent);margin-bottom:6px;">已记入复习池：${q.missed.map((m) => escapeHtml(m.word)).join(", ")}</p>` : ""}
+        ${rollingHintHtml}
+        <div class="toolbar-row" style="justify-content:center;gap:8px;margin-top:10px;flex-wrap:wrap;">
+          ${actionsHtml}
         </div>
       </div>
     `;
-    document.getElementById("quiz-again-btn").onclick = () => {
-      if (q.isWarmup) startWordQuiz(false, false, q.bookId, { skipWarmup: true });
-      else if (q.isDedicatedReview) startReviewMode(q.bookId);
-      else startWordQuiz(false, false, q.bookId);
-    };
-    document.getElementById("quiz-close-btn").onclick = closeFloatingPanels;
+
+    document.getElementById("btn-consolidate-prev")?.addEventListener("click", () => {
+      const prevBatch = batches[curBatchIdx - 1] || [];
+      if (!prevBatch.length) {
+        startWordQuiz(false, false, q.bookId);
+        return;
+      }
+      // Prioritize words with higher wrongCount or lower streak from the previous batch
+      const sortedPrev = [...prevBatch].sort((a, b) => {
+        const pa = getWordProgress(a.word);
+        const pb = getWordProgress(b.word);
+        const scoreA = (pa?.wrongCount || 0) * 3 - (pa?.streak || 0);
+        const scoreB = (pb?.wrongCount || 0) * 3 - (pb?.streak || 0);
+        return scoreB - scoreA;
+      });
+      state.quiz = {
+        mode: "review_preview",
+        bookId: q.bookId,
+        batches,
+        batchIndex: curBatchIdx - 1,
+        words: sortedPrev,
+        maskZh: false,
+        isReviewPreview: true,
+        isConsolidatePrev: true,
+        previewTitle: `巩固第 ${curBatchIdx} 批重点词`
+      };
+      renderWordListStage();
+    });
+
+    document.getElementById("btn-add-next-batch")?.addEventListener("click", () => {
+      const added = unlockExtraDailyWords(batchSize, q.bookId);
+      const updated = getDailyBatchesForBook(q.bookId, false);
+      const nextIdx = added > 0 ? Math.max(0, updated.batches.length - 1) : Math.min(curBatchIdx + 1, Math.max(0, updated.batches.length - 1));
+      startWordQuiz(false, false, q.bookId, { batchIndex: nextIdx });
+    });
+
+    document.getElementById("btn-review-cur-batch")?.addEventListener("click", () => {
+      startWordQuiz(false, false, q.bookId, { batchIndex: curBatchIdx });
+    });
+
+    document.getElementById("quiz-back-list-btn")?.addEventListener("click", () => {
+      startWordQuiz(false, false, q.bookId);
+    });
+
+    document.getElementById("quiz-again-btn")?.addEventListener("click", () => {
+      startReviewMode(q.bookId);
+    });
+
+    document.getElementById("quiz-close-btn")?.addEventListener("click", () => closeFloatingPanels());
     HostBridge.reportHitRects();
   }
 
-  // ==================== STUDY TRACKER, 1-HOUR PRAISE & ABSENCE REMINDER ====================
+  // ==================== REAL STUDY STREAK & IDLE LOOP (NO FAKE IDLE MINUTES) ====================
   function markUserInteraction() {
     state.lastInteractionTime = Date.now();
     state.lastActiveStudyPing = Date.now();
   }
 
-  function recordActiveStudySeconds(sec) {
+  function recordStudyStreakOnly() {
     const today = todayStr();
     if (state.stats.todayDate !== today) {
       state.stats.todayDate = today;
-      state.stats.todayStudySeconds = 0;
     }
-
-    // Streak update
     if (state.stats.lastStudyDate !== today) {
       const prev = state.stats.lastStudyDate;
       if (prev) {
@@ -3200,26 +3317,14 @@
         state.stats.streakDays = 1;
       }
       state.stats.lastStudyDate = today;
+      saveStats();
     }
-
-    state.stats.totalStudySeconds += sec;
-    state.stats.todayStudySeconds += sec;
     updateChatHeaderBadges();
+  }
 
-    // Check 1-hour study milestone (每学习一小时提示并且夸奖)
-    const completedHours = Math.floor(state.stats.totalStudySeconds / 3600);
-    if (state.settings.enableHourlyPraise && completedHours > (state.stats.lastHourMilestone || 0)) {
-      state.stats.lastHourMilestone = completedHours;
-      HaruPet.performAction("cheer");
-      HaruPet.spawnSparkle("🏆");
-      showBubble(
-        `Amazing! You've reached ${completedHours} full ${completedHours === 1 ? "hour" : "hours"} of English study! Take a stretch—you truly deserve praise!`,
-        `太棒啦！你已经累计学习英语满 ${completedHours} 小时了！你的坚持闪闪发光，记得伸个懒腰休息一下眼睛哦！🏆`,
-        { badge: `🎉 ${completedHours}h Milestone!`, speak: true, sticky: true }
-      );
-    }
-
-    saveStats();
+  function recordActiveStudySeconds(_sec) {
+    // No longer accumulate fake idle minutes; only record genuine streak activity.
+    recordStudyStreakOnly();
   }
 
   function checkAbsenceReminder() {
@@ -3260,19 +3365,7 @@
       const now = Date.now();
       const actCfg = ACTIVITY_CONFIG[state.settings.activityLevel] || ACTIVITY_CONFIG.normal;
 
-      // Increment study timer every 15s while user is actively interacting (chat/quiz/words open or recent interaction < 90s)
-      const isStudying =
-        state.activePanel === "chat" ||
-        state.activePanel === "quiz" ||
-        state.activePanel === "actions" ||
-        state.activeModal === "words" ||
-        (now - state.lastActiveStudyPing < 75000);
-
-      if (isStudying) {
-        recordActiveStudySeconds(10);
-      }
-
-      // Refresh daily progress & due-review badge periodically (e.g. when a 10m review becomes due)
+      // Refresh daily progress & due-review badge periodically (no fake idle duration ticking)
       updateDailyProgressBadges();
 
       // Autonomous idle motion
@@ -3307,10 +3400,9 @@
   function updateChatHeaderBadges() {
     const lvlEl = document.getElementById("chat-level-pill");
     if (lvlEl && state.settings) lvlEl.textContent = state.settings.englishLevel;
-    const mins = Math.floor((state.stats?.todayStudySeconds || 0) / 60);
-    const timeText = mins >= 60 ? `${(mins / 60).toFixed(1)}h` : `${mins}m`;
-    const timeEl = document.getElementById("study-time-pill");
-    if (timeEl) timeEl.textContent = timeText;
+    const st = getDailyProgressStats("all");
+    const progEl = document.getElementById("chat-progress-pill");
+    if (progEl) progEl.textContent = `${st.taughtToday}/${st.goal} 词`;
     updateSidebarStatus();
   }
 
@@ -3998,8 +4090,8 @@
 
   function renderStatsDashboard() {
     const s = state.stats;
-    const totalHours = (s.totalStudySeconds / 3600).toFixed(2);
-    const todayMins = Math.floor(s.todayStudySeconds / 60);
+    const st = getDailyProgressStats("all");
+    const learnedTotal = Object.values(state.vocabProgress?.items || {}).filter((p) => p && p.status !== "unseen").length;
     const acc = (s.totalQuizCorrect + s.totalQuizWrong) > 0
       ? Math.round((s.totalQuizCorrect * 100) / (s.totalQuizCorrect + s.totalQuizWrong)) + "%"
       : "—";
@@ -4007,9 +4099,9 @@
     const totalKnowledge = state.knowledgePacks.reduce((acc2, p) => acc2 + (p.entries?.length || 0), 0);
 
     document.getElementById("stats-dashboard").innerHTML = `
-      <div class="stat-card"><div class="stat-value">${totalHours}h</div><div class="stat-label">累计学习时长</div></div>
-      <div class="stat-card"><div class="stat-value">${todayMins}m</div><div class="stat-label">今日学习时长</div></div>
-      <div class="stat-card"><div class="stat-value">${s.streakDays || 0} 天</div><div class="stat-label">连续打卡天数</div></div>
+      <div class="stat-card"><div class="stat-value">${st.taughtToday} / ${st.goal}</div><div class="stat-label">今日已完成词数</div></div>
+      <div class="stat-card"><div class="stat-value">${s.streakDays || 0} 天</div><div class="stat-label">连续学习天数</div></div>
+      <div class="stat-card"><div class="stat-value">${learnedTotal}</div><div class="stat-label">累计已学词数</div></div>
       <div class="stat-card"><div class="stat-value">${s.quizzesCompleted || 0}</div><div class="stat-label">完成测验次数</div></div>
       <div class="stat-card"><div class="stat-value">${acc}</div><div class="stat-label">测验正确率</div></div>
       <div class="stat-card"><div class="stat-value">${unmastered}</div><div class="stat-label">待巩固生词</div></div>
@@ -4073,14 +4165,12 @@
   }
 
   function updateSidebarStatus() {
-    const timeEl = document.getElementById("sb-today-time");
+    const streakEl = document.getElementById("sb-streak-days");
     const dotEl = document.getElementById("sb-api-dot");
     const apiEl = document.getElementById("sb-api-status");
 
-    const mins = Math.floor((state.stats?.todayStudySeconds || 0) / 60);
-    const timeText = mins >= 60 ? `${(mins / 60).toFixed(1)}h` : `${mins}m`;
     updateDailyProgressBadges();
-    if (timeEl) timeEl.textContent = timeText;
+    if (streakEl) streakEl.textContent = `${state.stats?.streakDays || 0} 天`;
 
     const hasKey = !!(state.settings?.api?.apiKey || "").trim();
     const isLocal = /localhost|127\.0\.0\.1/i.test(state.settings?.api?.baseUrl || "");
@@ -4095,10 +4185,10 @@
 
     const sumWords = document.getElementById("data-summary-words");
     const sumPacks = document.getElementById("data-summary-packs");
-    const sumHours = document.getElementById("data-summary-hours");
+    const sumStreak = document.getElementById("data-summary-streak");
     if (sumWords) sumWords.textContent = String((state.weakWords || []).length);
     if (sumPacks) sumPacks.textContent = String((state.knowledgePacks || []).length);
-    if (sumHours) sumHours.textContent = `${((state.stats?.totalStudySeconds || 0) / 3600).toFixed(1)}h`;
+    if (sumStreak) sumStreak.textContent = `${state.stats?.streakDays || 0} 天`;
   }
 
   function cancelResetConfirmation() {

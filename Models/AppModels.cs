@@ -202,4 +202,6 @@ public class VocabProgressStore
     public List<string> DailyQueue { get; set; } = new(); // ordered lowercase word keys for today
     public string DailyGoalCelebratedDate { get; set; } = "";
     public Dictionary<string, WordProgress> Items { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    // Beijing Time (Asia/Shanghai, YYYY-MM-DD) -> ordered unique lowercase word keys studied on that date
+    public Dictionary<string, List<string>> DailyStudyLogs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }

@@ -3890,10 +3890,19 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .dock-progress-badge {
-  top: 1px;
-  right: 1px;
-  font-size: 8.5px;
+  position: static;
+  margin-top: 1px;
   padding: 0.5px 4px;
+  font-size: 8px;
+  line-height: 1.15;
+  border-radius: 999px;
+}
+
+#dock-quiz-btn.active .dock-progress-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+  border-color: rgba(255, 255, 255, 0.35);
+  box-shadow: none;
 }
 
 /* Modern AI Composer (ChatGPT / Doubao / Gemini style) */
@@ -5173,4 +5182,255 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   white-space: normal;
   overflow: visible;
   text-overflow: clip;
+}
+
+/* ==================== REVIEW SUB-MODES: MISTAKES BOOK + BEIJING CALENDAR ==================== */
+.review-sub-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.review-sub-btn {
+  height: 26px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+
+.review-sub-btn.active {
+  background: var(--bg-card);
+  color: var(--accent);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+.review-sub-count {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cal-strip-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.cal-pills-scroll {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 1px 0 3px;
+  scrollbar-width: none;
+}
+
+.cal-pills-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.cal-date-pill {
+  position: relative;
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.cal-date-pill:hover {
+  border-color: var(--accent-ring);
+  color: var(--text-primary);
+}
+
+.cal-date-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #FFFFFF;
+}
+
+.cal-due-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #F97316;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.cal-date-pill.active .cal-due-dot {
+  background: #FDE047;
+}
+
+.cal-toggle-btn {
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.cal-toggle-btn:hover,
+.cal-toggle-btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.cal-month-panel {
+  padding: 8px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  flex-shrink: 0;
+}
+
+.cal-month-panel.hidden {
+  display: none !important;
+}
+
+.cal-month-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.cal-month-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.cal-month-nav {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-soft);
+  color: var(--text-primary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cal-weekdays,
+.cal-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  text-align: center;
+}
+
+.cal-weekdays span {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding-bottom: 2px;
+}
+
+.cal-day-cell {
+  position: relative;
+  height: 25px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  opacity: 0.42;
+  cursor: default;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.cal-day-cell.studied {
+  opacity: 1;
+  color: var(--text-primary);
+  background: var(--bg-soft);
+  border-color: var(--border-subtle);
+  cursor: pointer;
+}
+
+.cal-day-cell.studied:hover {
+  border-color: var(--accent);
+}
+
+.cal-day-cell.studied::after {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  position: absolute;
+  bottom: 2px;
+}
+
+.cal-day-cell.studied.due-review::after {
+  background: #F97316;
+}
+
+.cal-day-cell.selected {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: #FFFFFF !important;
+}
+
+.cal-day-cell.selected::after {
+  background: #FFFFFF !important;
+}
+
+.wl-mini-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bg-soft);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+}
+
+.wl-mini-tag.mistake {
+  background: rgba(244, 63, 94, 0.1);
+  color: #E11D48;
+  border-color: rgba(244, 63, 94, 0.25);
 }

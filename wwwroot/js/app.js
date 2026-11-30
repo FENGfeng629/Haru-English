@@ -443,9 +443,21 @@
     };
   }
 
-  function todayStr() {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  // Strict Beijing Time (UTC+8, Asia/Shanghai) YYYY-MM-DD date key (never use toISOString().slice(0, 10)!)
+  const BJ_DATE_FMT = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  });
+
+  function todayStr(dateObj = new Date()) {
+    try {
+      return BJ_DATE_FMT.format(dateObj);
+    } catch {
+      const bj = new Date(dateObj.getTime() + 8 * 60 * 60 * 1000);
+      return bj.toISOString().slice(0, 10);
+    }
   }
 
   // ==================== APPEARANCE (THEME & BORDER COLOR) ====================
@@ -1848,12 +1860,58 @@
   function normalizeVocabProgress(raw) {
     const today = todayStr();
     const store = raw && typeof raw === "object" ? raw : {};
+    const items = store.items && typeof store.items === "object" ? { ...store.items } : {};
+    const rawLogs = store.dailyStudyLogs && typeof store.dailyStudyLogs === "object" ? store.dailyStudyLogs : {};
+    const dailyStudyLogs = {};
+    Object.entries(rawLogs).forEach(([dateKey, arr]) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !Array.isArray(arr)) return;
+      const uniq = [...new Set(arr.map((k) => String(k || "").trim().toLowerCase()).filter(Boolean))];
+      if (uniq.length > 0) dailyStudyLogs[dateKey] = uniq;
+    });
+
+    // Backfill existing learned/reviewed items into dailyStudyLogs if missing
+    Object.values(items).forEach((p) => {
+      if (!p || !p.key || p.status === "unseen") return;
+      let dk = "";
+      if (p.lastReviewedAt) {
+        const parsed = new Date(p.lastReviewedAt);
+        if (!Number.isNaN(parsed.getTime())) dk = todayStr(parsed);
+      }
+      if (!dk && /^\d{4}-\d{2}-\d{2}$/.test(p.unlockedDate || "")) {
+        dk = p.unlockedDate;
+      }
+      if (!dk) return;
+      if (!dailyStudyLogs[dk]) dailyStudyLogs[dk] = [];
+      const k = p.key.toLowerCase();
+      if (!dailyStudyLogs[dk].includes(k)) dailyStudyLogs[dk].push(k);
+    });
+
     return {
       dailyDate: store.dailyDate || today,
       dailyQueue: Array.isArray(store.dailyQueue) ? [...store.dailyQueue] : [],
       dailyGoalCelebratedDate: store.dailyGoalCelebratedDate || "",
-      items: store.items && typeof store.items === "object" ? { ...store.items } : {}
+      items,
+      dailyStudyLogs
     };
+  }
+
+  function recordDailyStudyLog(words, dateKey = todayStr()) {
+    if (!state.vocabProgress) state.vocabProgress = normalizeVocabProgress(null);
+    if (!state.vocabProgress.dailyStudyLogs) state.vocabProgress.dailyStudyLogs = {};
+    const list = state.vocabProgress.dailyStudyLogs[dateKey] || [];
+    const set = new Set(list);
+    let added = false;
+    (Array.isArray(words) ? words : [words]).forEach((w) => {
+      const k = (typeof w === "string" ? w : w?.word || "").trim().toLowerCase();
+      if (!k || set.has(k)) return;
+      set.add(k);
+      list.push(k);
+      added = true;
+    });
+    if (list.length > 0) {
+      state.vocabProgress.dailyStudyLogs[dateKey] = list;
+    }
+    return added;
   }
 
   function saveVocabProgress() {
@@ -2245,6 +2303,10 @@
       isConsolidatePrev: !!q.isConsolidatePrev,
       previewTitle: q.isConsolidatePrev ? "巩固上一批重点词" : (isReview ? "专攻复习 · 考前速览" : "今日词单")
     };
+    if (isReview && q.isDedicatedReview) {
+      renderReviewHub(q.bookId);
+      return;
+    }
     HaruPet.performAction("friendly");
     renderWordListStage();
   }
@@ -2571,33 +2633,35 @@
     return { batches, batchSize, totalWordsInBook, learnedOrMasteredCount };
   }
 
-  function startReviewMode(bookOverride = null, allowEarly = false) {
-    hideMiniIdleBubble(true);
-    ensureDailyActivePool(true);
-    applyEnabledBooksVisibility();
-    const activeBook = syncQuizBookButtons(bookOverride);
-    syncQuizModeTabs("review");
+  const reviewUiState = {
+    subMode: "mistakes", // "mistakes" | "calendar"
+    selectedDate: "",
+    calOpen: false,
+    calYear: 0,
+    calMonth: 0, // 0-11
+    maskZh: false
+  };
 
-    const { map } = buildAllEntriesIndex();
-    const due = collectDueReviewItems(activeBook, allowEarly);
-    const seen = new Set(due.map((x) => x.word.toLowerCase()));
+  function collectMistakeItems() {
+    const { map } = buildAllEntriesIndex(true);
+    const vp = state.vocabProgress || normalizeVocabProgress(null);
+    const out = [];
+    const seen = new Set();
 
-    // Merge unmastered weak words of this book into Concentrated Review pool
+    // 1. Unmastered weakWords
     (state.weakWords || [])
       .filter((w) => !w.mastered && w.word && w.meaning)
       .forEach((w) => {
         const k = w.word.trim().toLowerCase();
         if (seen.has(k)) return;
-        const entry = map.get(k);
-        const itemBook = entry?.bookId || w.bookId;
-        if (itemBook && itemBook !== activeBook) return;
         seen.add(k);
-        const prog = getWordProgress(k);
-        due.push({
-          ...(entry || {
+        const base = map.get(k);
+        const prog = vp.items?.[k];
+        out.push({
+          ...(base || {
             id: w.id || "",
-            bookId: itemBook || activeBook,
-            word: w.word,
+            bookId: normalizeBookId(w.bookId || "toefl"),
+            word: w.word.trim(),
             phonetic: w.phonetic || "",
             pos: w.pos || "",
             meaning: w.meaning,
@@ -2607,60 +2671,400 @@
             example: w.example || "",
             exampleZh: w.exampleZh || ""
           }),
+          wrongCount: Math.max(1, Number(w.wrongCount) || 0, Number(prog?.wrongCount) || 0),
           streak: prog?.streak || 0,
           status: prog?.status || "learning",
-          nextReviewAt: prog?.nextReviewAt || 0,
           isWeak: true
         });
       });
 
-    if (due.length > 0) {
-      const batchSize = getDailyBatchSize();
-      const reviewWords = due.slice(0, Math.min(batchSize, 10));
-      if (typeof VoiceEngine.prewarm === "function") {
-        VoiceEngine.prewarm(reviewWords.map((x) => x.word), state.settings.voice);
-      }
-      closeModals();
-      toggleFloatingPanel("quiz", true);
-      state.quiz = {
-        mode: "review_preview",
-        bookId: activeBook,
-        batches: [],
-        batchIndex: 0,
-        words: reviewWords,
-        maskZh: false,
-        isReviewPreview: true,
-        isConsolidatePrev: false,
-        previewTitle: "专攻复习 · 考前速览"
-      };
-      HaruPet.performAction("friendly");
-      renderWordListStage();
-      return;
-    }
+    // 2. Any vocabProgress items with wrongCount > 0 and not yet mastered
+    Object.values(vp.items || {}).forEach((p) => {
+      if (!p || !p.key || (p.wrongCount || 0) <= 0 || p.status === "mastered") return;
+      const k = p.key.toLowerCase();
+      if (seen.has(k)) return;
+      const entry = map.get(k);
+      if (!entry) return;
+      seen.add(k);
+      out.push({
+        ...entry,
+        wrongCount: p.wrongCount || 1,
+        streak: p.streak || 0,
+        status: p.status || "learning",
+        isWeak: true
+      });
+    });
 
-    // No due or weak words right now -> show clean review-only empty state
-    closeModals();
-    toggleFloatingPanel("quiz", true);
-    setHeaderRestudyVisible(false);
+    out.sort((a, b) => (b.wrongCount || 0) - (a.wrongCount || 0));
+    return out;
+  }
+
+  function getStudiedDateEntries() {
+    const { map } = buildAllEntriesIndex(true);
+    const vp = state.vocabProgress || normalizeVocabProgress(null);
+    const logs = vp.dailyStudyLogs || {};
+    const today = todayStr();
+    const list = [];
+
+    Object.entries(logs).forEach(([dateKey, keys]) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !Array.isArray(keys)) return;
+      const words = [];
+      const seen = new Set();
+      keys.forEach((rawK) => {
+        const k = String(rawK || "").trim().toLowerCase();
+        if (!k || seen.has(k)) return;
+        const entry = map.get(k);
+        if (!entry) return;
+        seen.add(k);
+        words.push(entry);
+      });
+      if (words.length === 0) return;
+
+      const diff = daysBetween(dateKey, today);
+      const mmdd = `${Number(dateKey.slice(5, 7))}/${Number(dateKey.slice(8, 10))}`;
+      const label = diff === 0 ? `${mmdd} 今天` : diff === 1 ? `${mmdd} 昨天` : mmdd;
+      const isDueReview = diff === 1 || diff === 3 || diff === 7;
+      list.push({ dateKey, label, diff, isDueReview, words });
+    });
+
+    list.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+    return list;
+  }
+
+  function buildReviewWordRowsHtml(words, opts = {}) {
+    const showMistakeBadge = !!opts.showMistakeBadge;
+    return words.map((item, idx) => {
+      const isSoftwareBook = item.bookId === "blender" || item.bookId === "antigravity" || (item.bookId === "dev_compiler" && !!item.shortcut);
+      const badgeHtml = item.shortcut
+        ? `<kbd class="word-kbd" title="快捷键 / 命令">${escapeHtml(item.shortcut)}</kbd>`
+        : (!isSoftwareBook && item.phonetic ? `<span class="wordlist-phonetic">${escapeHtml(item.phonetic)}</span>` : "");
+      const bookShort = item.bookId === "toefl" ? "托福"
+        : item.bookId === "blender" ? "Blender"
+        : item.bookId === "antigravity" ? "AGY"
+        : item.bookId === "dev_compiler" ? "编程" : "";
+      const bookTag = bookShort ? `<span class="wl-mini-tag">${bookShort}</span>` : "";
+      const errTag = showMistakeBadge && item.wrongCount
+        ? `<span class="wl-mini-tag mistake">错${item.wrongCount}次</span>` : "";
+      return `
+        <div class="wordlist-item" data-wl-idx="${idx}">
+          <div class="wordlist-main">
+            <div class="wordlist-top">
+              <span class="wordlist-word" data-wl-word="${idx}" title="点击朗读发音">${escapeHtml(item.word)}</span>
+              ${badgeHtml}
+              ${bookTag}
+              ${errTag}
+            </div>
+            <div class="wordlist-zh-box" data-wl-zh="${idx}" title="点击切换显示中文释义">
+              <div class="wordlist-zh">${escapeHtml(item.meaning || "")}</div>
+            </div>
+          </div>
+          <button type="button" class="wordlist-say-btn" data-wl-say="${idx}" title="朗读发音">${SPEAKER_SVG}</button>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function wireReviewWordListInteractions(body, words, maskStateHolder) {
+    body.querySelectorAll(".wordlist-zh-box").forEach((box) => {
+      box.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!maskStateHolder.maskZh) return;
+        const row = box.closest(".wordlist-item");
+        if (row) row.classList.toggle("revealed");
+      });
+    });
+    body.querySelectorAll(".wordlist-word").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const item = words[Number(el.dataset.wlWord)];
+        if (item) VoiceEngine.speak(item.word, state.settings.voice);
+      });
+    });
+    body.querySelectorAll(".wordlist-say-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const item = words[Number(btn.dataset.wlSay)];
+        if (item) VoiceEngine.speak(item.word, state.settings.voice);
+      });
+    });
+    document.getElementById("btn-toggle-mask-zh")?.addEventListener("click", () => {
+      maskStateHolder.maskZh = !maskStateHolder.maskZh;
+      const shell = document.getElementById("wordlist-shell");
+      const btn = document.getElementById("btn-toggle-mask-zh");
+      if (shell) shell.classList.toggle("mask-zh", maskStateHolder.maskZh);
+      if (btn) {
+        btn.classList.toggle("active", maskStateHolder.maskZh);
+        btn.textContent = maskStateHolder.maskZh ? "👁 显示中文" : "🙈 遮住中文自测";
+      }
+      if (!maskStateHolder.maskZh) {
+        body.querySelectorAll(".wordlist-item.revealed").forEach((el) => el.classList.remove("revealed"));
+      }
+    });
+  }
+
+  function buildMonthCalendarHtml(year, monthIdx, studiedMap, selectedDate) {
+    const firstDow = new Date(year, monthIdx, 1).getDay(); // 0=Sun..6=Sat
+    const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < firstDow; i++) {
+      cells.push(`<span class="cal-day-cell"></span>`);
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dk = `${year}-${String(monthIdx + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const info = studiedMap.get(dk);
+      if (info) {
+        const cls = [
+          "cal-day-cell studied",
+          info.isDueReview ? "due-review" : "",
+          dk === selectedDate ? "selected" : ""
+        ].filter(Boolean).join(" ");
+        const tip = info.isDueReview
+          ? `${dk} · 学过 ${info.words.length} 词（到期建议复习）`
+          : `${dk} · 学过 ${info.words.length} 词`;
+        cells.push(`<button type="button" class="${cls}" data-cal-day="${dk}" title="${tip}">${d}</button>`);
+      } else {
+        cells.push(`<button type="button" class="cal-day-cell" disabled>${d}</button>`);
+      }
+    }
+    return `
+      <div class="cal-month-head">
+        <button type="button" id="btn-cal-prev-m" class="cal-month-nav" title="上个月">‹</button>
+        <span class="cal-month-title">${year}年 ${monthIdx + 1}月</span>
+        <button type="button" id="btn-cal-next-m" class="cal-month-nav" title="下个月">›</button>
+      </div>
+      <div class="cal-weekdays"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+      <div class="cal-days-grid">${cells.join("")}</div>
+    `;
+  }
+
+  function renderReviewHub(activeBook) {
     const body = document.getElementById("quiz-body");
     const prog = document.getElementById("quiz-progress-text");
     const titleEl = document.getElementById("quiz-card-title");
-    const st = getDailyProgressStats(activeBook);
-    if (titleEl) titleEl.textContent = "专攻复习";
-    if (prog) prog.textContent = `${getBookDisplayName(activeBook)} · 暂无待复习词`;
-    body.innerHTML = `
-      <div class="quiz-caughtup-box">
-        <div class="quiz-caughtup-title">✨ 暂无待复习词</div>
-        <div class="quiz-caughtup-sub">${st.earliestNextReviewAt ? `下一批到期：${formatRelativeReviewTime(st.earliestNextReviewAt)}` : "先去「今日词单」学完第一批吧！"}</div>
-        <div class="toolbar-row" style="justify-content:center;gap:8px;flex-wrap:wrap;">
-          <button type="button" id="btn-go-learn" class="primary-btn">去今日词单</button>
-          ${st.activeCount > 0 ? `<button type="button" id="btn-review-early" class="secondary-btn">提前速览已学词</button>` : ""}
-        </div>
+    if (!body) return;
+
+    const mistakes = collectMistakeItems();
+    const studiedDays = getStudiedDateEntries();
+    const studiedMap = new Map(studiedDays.map((d) => [d.dateKey, d]));
+
+    const sub = reviewUiState.subMode === "calendar" ? "calendar" : "mistakes";
+    if (titleEl) titleEl.textContent = sub === "mistakes" ? "专攻复习 · 错题本" : "专攻复习 · 按日历复习";
+    setHeaderRestudyVisible(false);
+
+    const subTabsHtml = `
+      <div class="review-sub-tabs" role="tablist" aria-label="专攻复习子模式">
+        <button type="button" class="review-sub-btn${sub === "mistakes" ? " active" : ""}" data-review-sub="mistakes" role="tab">
+          错题本 <span class="review-sub-count">${mistakes.length}</span>
+        </button>
+        <button type="button" class="review-sub-btn${sub === "calendar" ? " active" : ""}" data-review-sub="calendar" role="tab">
+          按日历复习 <span class="review-sub-count">${studiedDays.length}天</span>
+        </button>
       </div>
     `;
-    document.getElementById("btn-review-early")?.addEventListener("click", () => startReviewMode(activeBook, true));
+
+    let innerHtml = "";
+    let previewWords = [];
+    let isMistakeDrill = false;
+
+    if (sub === "mistakes") {
+      if (prog) prog.textContent = mistakes.length > 0 ? `共 ${mistakes.length} 个错题 · 先速览再重练` : "暂无错题记录";
+      if (mistakes.length === 0) {
+        innerHtml = `
+          <div class="quiz-caughtup-box">
+            <div class="quiz-caughtup-title">✨ 错题本已清空</div>
+            <div class="quiz-caughtup-sub">目前没有答错过的词条，可去「今日词单」学新词或「按日历复习」回看已学记录！</div>
+            <div class="toolbar-row" style="justify-content:center;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="btn-go-learn" class="primary-btn">去今日词单</button>
+              ${studiedDays.length > 0 ? `<button type="button" id="btn-switch-to-cal" class="secondary-btn">按日历复习</button>` : ""}
+            </div>
+          </div>
+        `;
+      } else {
+        previewWords = mistakes;
+        isMistakeDrill = true;
+        if (typeof VoiceEngine.prewarm === "function") {
+          VoiceEngine.prewarm(previewWords.slice(0, 12).map((x) => x.word), state.settings.voice);
+        }
+        innerHtml = `
+          <div class="wordlist-toolbar">
+            <span class="wl-batch-label">历史错题 · 共 ${previewWords.length} 词</span>
+            <button type="button" id="btn-toggle-mask-zh" class="wl-mask-toggle${reviewUiState.maskZh ? " active" : ""}" title="遮住中文释义自测，仅点击中文区域时切换显示">
+              ${reviewUiState.maskZh ? "👁 显示中文" : "🙈 遮住中文自测"}
+            </button>
+          </div>
+          <div class="wordlist-scroll">${buildReviewWordRowsHtml(previewWords, { showMistakeBadge: true })}</div>
+          <div class="wordlist-footer">
+            <button type="button" id="btn-start-review-quiz" class="primary-btn">过完了，重练这 ${previewWords.length} 个错题</button>
+          </div>
+        `;
+      }
+    } else {
+      // Calendar sub-mode
+      if (studiedDays.length === 0) {
+        if (prog) prog.textContent = "暂无已学日期记录";
+        innerHtml = `
+          <div class="quiz-caughtup-box">
+            <div class="quiz-caughtup-title">📅 暂无打卡学习记录</div>
+            <div class="quiz-caughtup-sub">先去「今日词单」学完第一批单词，这里就会按北京时间自动记录你的学习轨迹！</div>
+            <div class="toolbar-row" style="justify-content:center;gap:8px;">
+              <button type="button" id="btn-go-learn" class="primary-btn">去今日词单</button>
+            </div>
+          </div>
+        `;
+      } else {
+        if (!reviewUiState.selectedDate || !studiedMap.has(reviewUiState.selectedDate)) {
+          reviewUiState.selectedDate = studiedDays[0].dateKey;
+        }
+        const curDay = studiedMap.get(reviewUiState.selectedDate) || studiedDays[0];
+        if (!reviewUiState.calYear) {
+          reviewUiState.calYear = Number(curDay.dateKey.slice(0, 4));
+          reviewUiState.calMonth = Number(curDay.dateKey.slice(5, 7)) - 1;
+        }
+        previewWords = curDay.words;
+        if (prog) prog.textContent = `${curDay.dateKey} · 共 ${previewWords.length} 词${curDay.isDueReview ? " · 到期建议复习" : ""}`;
+        if (typeof VoiceEngine.prewarm === "function") {
+          VoiceEngine.prewarm(previewWords.slice(0, 12).map((x) => x.word), state.settings.voice);
+        }
+
+        const datePillsHtml = studiedDays.map((d) => `
+          <button type="button" class="cal-date-pill${d.dateKey === curDay.dateKey ? " active" : ""}" data-cal-pill="${d.dateKey}" title="${d.isDueReview ? `${d.dateKey}（到期建议复习）` : d.dateKey}">
+            <span>${escapeHtml(d.label)}</span>
+            ${d.isDueReview ? `<span class="cal-due-dot" title="到期建议复习"></span>` : ""}
+          </button>
+        `).join("");
+
+        innerHtml = `
+          <div class="cal-strip-row">
+            <div class="cal-pills-scroll">${datePillsHtml}</div>
+            <button type="button" id="btn-toggle-cal-grid" class="cal-toggle-btn${reviewUiState.calOpen ? " active" : ""}">📅 月历</button>
+          </div>
+          <div id="review-cal-panel" class="cal-month-panel${reviewUiState.calOpen ? "" : " hidden"}">
+            ${buildMonthCalendarHtml(reviewUiState.calYear, reviewUiState.calMonth, studiedMap, curDay.dateKey)}
+          </div>
+          <div class="wordlist-toolbar">
+            <span class="wl-batch-label">${curDay.dateKey} · ${previewWords.length} 词</span>
+            <button type="button" id="btn-toggle-mask-zh" class="wl-mask-toggle${reviewUiState.maskZh ? " active" : ""}" title="遮住中文释义自测，仅点击中文区域时切换显示">
+              ${reviewUiState.maskZh ? "👁 显示中文" : "🙈 遮住中文自测"}
+            </button>
+          </div>
+          <div class="wordlist-scroll">${buildReviewWordRowsHtml(previewWords, { showMistakeBadge: false })}</div>
+          <div class="wordlist-footer">
+            <button type="button" id="btn-start-review-quiz" class="primary-btn">复习这一天的 ${previewWords.length} 个单词</button>
+          </div>
+        `;
+      }
+    }
+
+    body.innerHTML = `
+      <div id="wordlist-shell" class="wordlist-shell${reviewUiState.maskZh ? " mask-zh" : ""}">
+        ${subTabsHtml}
+        ${innerHtml}
+      </div>
+    `;
+    body.scrollTop = 0;
+
+    // Wire sub-mode tabs
+    body.querySelectorAll("[data-review-sub]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        reviewUiState.subMode = btn.dataset.reviewSub === "calendar" ? "calendar" : "mistakes";
+        renderReviewHub(activeBook);
+      });
+    });
+
     document.getElementById("btn-go-learn")?.addEventListener("click", () => startWordQuiz(false, false, activeBook));
+    document.getElementById("btn-switch-to-cal")?.addEventListener("click", () => {
+      reviewUiState.subMode = "calendar";
+      renderReviewHub(activeBook);
+    });
+
+    // Wire calendar strip pills, month toggle, month navigation & day cells
+    body.querySelectorAll("[data-cal-pill]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const dk = btn.dataset.calPill;
+        if (!dk) return;
+        reviewUiState.selectedDate = dk;
+        reviewUiState.calYear = Number(dk.slice(0, 4));
+        reviewUiState.calMonth = Number(dk.slice(5, 7)) - 1;
+        renderReviewHub(activeBook);
+      });
+    });
+
+    document.getElementById("btn-toggle-cal-grid")?.addEventListener("click", () => {
+      reviewUiState.calOpen = !reviewUiState.calOpen;
+      renderReviewHub(activeBook);
+    });
+
+    document.getElementById("btn-cal-prev-m")?.addEventListener("click", () => {
+      if (reviewUiState.calMonth === 0) {
+        reviewUiState.calYear--;
+        reviewUiState.calMonth = 11;
+      } else {
+        reviewUiState.calMonth--;
+      }
+      renderReviewHub(activeBook);
+    });
+
+    document.getElementById("btn-cal-next-m")?.addEventListener("click", () => {
+      if (reviewUiState.calMonth === 11) {
+        reviewUiState.calYear++;
+        reviewUiState.calMonth = 0;
+      } else {
+        reviewUiState.calMonth++;
+      }
+      renderReviewHub(activeBook);
+    });
+
+    body.querySelectorAll("[data-cal-day]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const dk = btn.dataset.calDay;
+        if (!dk || !studiedMap.has(dk)) return;
+        reviewUiState.selectedDate = dk;
+        reviewUiState.calOpen = false;
+        renderReviewHub(activeBook);
+      });
+    });
+
+    if (previewWords.length > 0) {
+      wireReviewWordListInteractions(body, previewWords, reviewUiState);
+      document.getElementById("btn-start-review-quiz")?.addEventListener("click", () => {
+        markUserInteraction();
+        recordStudyStreakOnly();
+        const { byBook } = buildAllEntriesIndex(true);
+        launchQuizSession(previewWords, activeBook, byBook.all, {
+          isAntiForget: true,
+          isDedicatedReview: true,
+          isMistakeDrill
+        });
+      });
+    }
+
     HostBridge.reportHitRects();
+  }
+
+  function startReviewMode(bookOverride = null, _allowEarly = false, subModeOverride = null) {
+    hideMiniIdleBubble(true);
+    ensureDailyActivePool(false);
+    applyEnabledBooksVisibility();
+    const activeBook = syncQuizBookButtons(bookOverride);
+    syncQuizModeTabs("review");
+
+    if (subModeOverride === "mistakes" || subModeOverride === "calendar") {
+      reviewUiState.subMode = subModeOverride;
+    } else if (collectMistakeItems().length === 0 && getStudiedDateEntries().length > 0) {
+      reviewUiState.subMode = "calendar";
+    } else {
+      reviewUiState.subMode = "mistakes";
+    }
+
+    closeModals();
+    toggleFloatingPanel("quiz", true);
+    state.quiz = {
+      mode: "review_preview",
+      bookId: activeBook,
+      isReviewPreview: true
+    };
+    HaruPet.performAction("friendly");
+    renderReviewHub(activeBook);
   }
 
   function startWordQuiz(weakOnly = false, isProactiveIdle = false, bookOverride = null, options = {}) {
@@ -2768,6 +3172,7 @@
     const isWarmup = typeof opts === "object" ? !!opts.isWarmup : false;
     const isDedicatedReview = typeof opts === "object" ? !!opts.isDedicatedReview : false;
     const isConsolidatePrev = typeof opts === "object" ? !!opts.isConsolidatePrev : false;
+    const isMistakeDrill = typeof opts === "object" ? !!opts.isMistakeDrill : false;
     const batchIndex = typeof opts === "object" && typeof opts.batchIndex === "number" ? opts.batchIndex : 0;
     if (typeof VoiceEngine.prewarm === "function") {
       VoiceEngine.prewarm(questions.map((x) => x.word), state.settings.voice);
@@ -2780,6 +3185,7 @@
       isWarmup,
       isDedicatedReview,
       isConsolidatePrev,
+      isMistakeDrill,
       batchIndex,
       bookId: activeBook,
       questions: questions.map((x) => ({ ...x, _isRetry: false })),
@@ -2966,6 +3372,7 @@
         });
         return { ...item, streak: keepStreak, status: keepStatus };
       });
+      recordDailyStudyLog(quizItems, todayStr());
       saveVocabProgress();
       const { byBook } = buildAllEntriesIndex(true);
       launchQuizSession(quizItems, q.bookId, byBook.all, {
@@ -3215,18 +3622,20 @@
         status: nextStatus,
         streak: nextStreak,
         correctCount: (prev?.correctCount || 0) + 1,
+        wrongCount: state.quiz.isMistakeDrill ? 0 : Math.max(0, (prev?.wrongCount || 0) - 1),
         nextReviewAt,
         lastReviewedAt: new Date().toISOString()
       });
+      recordDailyStudyLog([cur], todayStr());
       saveVocabProgress();
       HaruPet.performAction(nextStatus === "mastered" ? "cheer" : "nod");
 
-      // Sync mastery to weakWords if present
+      // Sync mastery to weakWords if present (clear from mistakes when answered right in mistake drill or mastered)
       const existing = state.weakWords.find((w) => w.word.toLowerCase() === cur.word.toLowerCase());
       if (existing) {
         existing.correctCount = (existing.correctCount || 0) + 1;
         existing.lastReviewedAt = new Date().toISOString();
-        if (nextStatus === "mastered") existing.mastered = true;
+        if (nextStatus === "mastered" || state.quiz.isMistakeDrill) existing.mastered = true;
         saveWeakWords();
       }
     } else {

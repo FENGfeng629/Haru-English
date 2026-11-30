@@ -74,13 +74,18 @@ window.VoiceEngine = (() => {
   let audioChunks = [];
   let activeSttCallbacks = null;
 
-  function ensureAudioContext() {
+  async function ensureAudioContextAsync() {
     if (!audioCtx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       audioCtx = new AC();
     }
     if (audioCtx.state === "suspended") {
-      audioCtx.resume().catch(() => {});
+      try {
+        await Promise.race([
+          audioCtx.resume(),
+          new Promise((r) => setTimeout(r, 400))
+        ]);
+      } catch { }
     }
     return audioCtx;
   }
@@ -128,13 +133,16 @@ window.VoiceEngine = (() => {
     const clean = (text || "").replace(/[*_`#]/g, "").trim();
     if (!clean) return { ok: false, provider: "none" };
 
-    const cfg = voiceConfig || {
-      ttsProvider: "edge",
-      edgeVoice: "en-US-AnaNeural",
-      openAiVoice: "nova",
-      webSpeechVoice: "",
-      speechRate: 1.0,
-      speechPitch: 1.0,
+    const rawCfg = voiceConfig || {};
+    const parsedRate = Number(rawCfg.speechRate);
+    const parsedPitch = Number(rawCfg.speechPitch);
+    const cfg = {
+      ttsProvider: (rawCfg.ttsProvider || "edge").toLowerCase(),
+      edgeVoice: rawCfg.edgeVoice || "en-GB-SoniaNeural",
+      openAiVoice: rawCfg.openAiVoice || "nova",
+      webSpeechVoice: rawCfg.webSpeechVoice || "",
+      speechRate: Number.isFinite(parsedRate) && parsedRate > 0 ? Math.min(1.8, Math.max(0.5, parsedRate)) : 1.0,
+      speechPitch: Number.isFinite(parsedPitch) && parsedPitch > 0 ? Math.min(1.4, Math.max(0.7, parsedPitch)) : 1.0,
     };
 
     const cacheKey = buildVoiceCacheKey(clean, cfg);
@@ -147,7 +155,11 @@ window.VoiceEngine = (() => {
     if (cachedEntry && cachedEntry.buffer) {
       const info = { ok: true, provider: cachedEntry.provider || cfg.ttsProvider, voice: cachedEntry.voice || cfg.edgeVoice, cached: true };
       if (typeof onStart === "function") onStart(info);
-      await playAudioBufferWithLipSync(cachedEntry.buffer, mySeq);
+      try {
+        await playAudioBufferWithLipSync(cachedEntry.buffer, mySeq);
+      } finally {
+        if (mySeq === speakSeq) HaruPet.setLipSync(0);
+      }
       return info;
     }
 
@@ -162,7 +174,7 @@ window.VoiceEngine = (() => {
         if (res && res.ok && res.audioBase64) {
           const info = { ok: true, provider: res.provider || cfg.ttsProvider, voice: res.voice || cfg.edgeVoice };
           try {
-            const ctx = ensureAudioContext();
+            const ctx = await ensureAudioContextAsync();
             const audioBuffer = await ctx.decodeAudioData(base64ToArrayBuffer(res.audioBase64));
             if (mySeq !== speakSeq) return { ok: false, cancelled: true };
             putCachedBuffer(cacheKey, { buffer: audioBuffer, provider: info.provider, voice: info.voice });
@@ -174,6 +186,8 @@ window.VoiceEngine = (() => {
             if (typeof onStart === "function") onStart(info);
             await playBase64AudioWithLipSync(res.audioBase64, res.mimeType || "audio/mpeg", mySeq);
             return info;
+          } finally {
+            if (mySeq === speakSeq) HaruPet.setLipSync(0);
           }
         }
         fallbackError = (res && res.error) ? res.error : "";
@@ -237,15 +251,20 @@ window.VoiceEngine = (() => {
         resolve();
       };
 
-      try {
-        const ctx = ensureAudioContext();
-        source = ctx.createBufferSource();
-        source.buffer = audioBuffer;
-        analyser = ctx.createAnalyser();
-        analyser.fftSize = 256;
-        source.connect(analyser);
-        analyser.connect(ctx.destination);
-        currentAudioCancel = finish;
+      (async () => {
+        try {
+          const ctx = await ensureAudioContextAsync();
+          if (finished || seq !== speakSeq) {
+            finish();
+            return;
+          }
+          source = ctx.createBufferSource();
+          source.buffer = audioBuffer;
+          analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          source.connect(analyser);
+          analyser.connect(ctx.destination);
+          currentAudioCancel = finish;
 
         const data = new Uint8Array(analyser.frequencyBinCount);
         const updateLip = () => {
@@ -264,12 +283,18 @@ window.VoiceEngine = (() => {
           lipSyncRaf = requestAnimationFrame(updateLip);
         };
 
-        source.onended = () => finish();
-        source.start(0);
-        lipSyncRaf = requestAnimationFrame(updateLip);
-      } catch {
-        finish();
-      }
+          const safetyMs = Math.max(4000, Math.ceil((audioBuffer.duration || 3) * 1000) + 1800);
+          const safetyTimer = setTimeout(() => finish(), safetyMs);
+          source.onended = () => {
+            clearTimeout(safetyTimer);
+            finish();
+          };
+          source.start(0);
+          lipSyncRaf = requestAnimationFrame(updateLip);
+        } catch {
+          finish();
+        }
+      })();
     });
   }
 

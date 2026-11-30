@@ -453,10 +453,16 @@ public class TtsService
 
         await SendTextAsync(ws, configMsg, cts.Token);
 
-        var ratePct = (int)Math.Round((Math.Clamp(rate, 0.5, 1.8) - 1.0) * 100);
-        var rateStr = ratePct >= 0 ? $"+{ratePct}%" : $"{ratePct}%";
-        var pitchHz = (int)Math.Round((Math.Clamp(pitch, 0.7, 1.4) - 1.0) * 40);
-        var pitchStr = pitchHz >= 0 ? $"+{pitchHz}Hz" : $"{pitchHz}Hz";
+        var safeRate = (double.IsFinite(rate) && rate > 0) ? Math.Clamp(rate, 0.5, 1.8) : 1.0;
+        var safePitch = (double.IsFinite(pitch) && pitch > 0) ? Math.Clamp(pitch, 0.7, 1.4) : 1.0;
+        var ratePct = (int)Math.Round((safeRate - 1.0) * 100);
+        var rateStr = ratePct >= 0
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"+{ratePct}%")
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{ratePct}%");
+        var pitchHz = (int)Math.Round((safePitch - 1.0) * 40);
+        var pitchStr = pitchHz >= 0
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"+{pitchHz}Hz")
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{pitchHz}Hz");
         var escaped = SecurityElement.Escape(text) ?? text;
         var reqId = Guid.NewGuid().ToString("N");
 

@@ -4736,41 +4736,44 @@
       updateSidebarStatus();
     });
 
-    // 7. Page 4: Voice (TTS + STT with conditional Whisper field)
-    const onVoiceChanged = () => {
+    // 7. Page 4: Voice (Microsoft Edge Neural TTS with debounced rate save & reliable preview unlock)
+    let voiceSaveDebounce = null;
+    const commitVoiceChange = () => {
       voicePreviewSeq++;
-      VoiceEngine.stopSpeaking();
+      VoiceEngine.stopSpeaking(false);
       updateVoicePreviewButton(false);
       state.settings.voice = readVoiceForm();
       updateEdgeAccentTag();
       autoSaveSettings();
       prewarmVoicePreviews(state.settings.voice);
-      prewarmBodyReactions(state.settings.voice);
     };
 
-    document.querySelectorAll("[data-tts-provider]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.settings.voice.ttsProvider = btn.dataset.ttsProvider;
-        document.querySelectorAll("[data-tts-provider]").forEach((b) => b.classList.toggle("active", b === btn));
-        updateVoiceProviderRows();
-        onVoiceChanged();
-      });
-    });
+    const onVoiceChanged = (debounced = false) => {
+      if (voiceSaveDebounce) {
+        clearTimeout(voiceSaveDebounce);
+        voiceSaveDebounce = null;
+      }
+      if (debounced) {
+        voiceSaveDebounce = setTimeout(commitVoiceChange, 260);
+      } else {
+        commitVoiceChange();
+      }
+    };
 
     document.querySelectorAll("[data-edge-voice]").forEach((btn) => {
       btn.addEventListener("click", () => {
         document.querySelectorAll("[data-edge-voice]").forEach((b) => b.classList.toggle("active", b === btn));
-        onVoiceChanged();
+        onVoiceChanged(false);
       });
     });
-    document.getElementById("set-openai-voice")?.addEventListener("change", onVoiceChanged);
-    document.getElementById("set-webspeech-voice")?.addEventListener("change", onVoiceChanged);
 
     document.getElementById("set-rate")?.addEventListener("input", (e) => {
       updateRangeProgress(e.target);
-      document.getElementById("lbl-rate").textContent = `${Number(e.target.value).toFixed(2)}x`;
+      const val = Math.min(1.5, Math.max(0.6, Number(e.target.value) || 1.0));
+      document.getElementById("lbl-rate").textContent = `${val.toFixed(2)}x`;
+      onVoiceChanged(true);
     });
-    document.getElementById("set-rate")?.addEventListener("change", onVoiceChanged);
+    document.getElementById("set-rate")?.addEventListener("change", () => onVoiceChanged(false));
 
     document.getElementById("btn-preview-voice")?.addEventListener("click", async () => {
       const st = document.getElementById("voice-preview-status");
@@ -4793,31 +4796,34 @@
       }
       if (IS_SETTINGS_VIEW) HostBridge.petAction("happy");
       else HaruPet.performAction("happy");
-      const finalRes = await VoiceEngine.speak(
-        PREVIEW_SAMPLE_TEXT,
-        cfg,
-        (res) => {
-          if (reqId !== voicePreviewSeq || !st || !res || res.cancelled) return;
-          if (res.provider === "edge") {
-            st.className = "bento-hint-strip ok";
-            st.textContent = `正在播放 Microsoft Edge Neural TTS：${res.voice}`;
-          } else if (res.provider === "openai") {
-            st.className = "bento-hint-strip ok";
-            st.textContent = `正在播放 OpenAI TTS：${res.voice}`;
-          } else if (res.fallback) {
-            st.className = "bento-hint-strip err";
-            st.textContent = `在线音色暂不可用，已回退本地语音 (${res.voice})`;
-          } else {
-            st.className = "bento-hint-strip ok";
-            st.textContent = `正在播放系统本地语音：${res.voice}`;
+      let finalRes = null;
+      try {
+        finalRes = await VoiceEngine.speak(
+          PREVIEW_SAMPLE_TEXT,
+          cfg,
+          (res) => {
+            if (reqId !== voicePreviewSeq || !st || !res || res.cancelled) return;
+            if (res.provider === "edge") {
+              st.className = "bento-hint-strip ok";
+              st.textContent = `正在播放 Microsoft Edge Neural TTS：${res.voice} (${Number(cfg.speechRate || 1).toFixed(2)}x)`;
+            } else if (res.fallback) {
+              st.className = "bento-hint-strip err";
+              st.textContent = `当前离线，已静默切换系统本地语音兜底 (${res.voice})`;
+            }
           }
+        );
+      } catch {
+        if (reqId === voicePreviewSeq && st) {
+          st.className = "bento-hint-strip err";
+          st.textContent = "语音试听失败，请检查网络连接。";
         }
-      );
-      if (reqId === voicePreviewSeq) {
-        updateVoicePreviewButton(false);
-        if (finalRes?.cancelled && st) {
-          st.className = "bento-hint-strip";
-          st.textContent = "点击右上角「试听」立即体验当前音色与语速。";
+      } finally {
+        if (reqId === voicePreviewSeq) {
+          updateVoicePreviewButton(false);
+          if (finalRes?.cancelled && st) {
+            st.className = "bento-hint-strip";
+            st.textContent = "内置 Microsoft Edge Neural TTS 免费在线人声，点击右上角「试听」立即体验当前音色与语速。";
+          }
         }
       }
     });
@@ -5115,10 +5121,8 @@
   }
 
   function updateVoiceProviderRows() {
-    const p = state.settings?.voice?.ttsProvider || "edge";
-    document.getElementById("row-edge-voice")?.classList.toggle("hidden", p !== "edge");
-    document.getElementById("row-openai-voice")?.classList.toggle("hidden", p !== "openai");
-    document.getElementById("row-webspeech-voice")?.classList.toggle("hidden", p !== "webspeech");
+    if (state.settings?.voice) state.settings.voice.ttsProvider = "edge";
+    document.getElementById("row-edge-voice")?.classList.remove("hidden");
   }
 
   function updateCloudProviderRows() {
@@ -5162,12 +5166,14 @@
   }
 
   function readVoiceForm() {
+    const rawRate = Number(document.getElementById("set-rate")?.value);
+    const safeRate = Number.isFinite(rawRate) && rawRate > 0 ? Math.min(1.5, Math.max(0.6, rawRate)) : 1.0;
     return {
-      ttsProvider: state.settings?.voice?.ttsProvider || "edge",
+      ttsProvider: "edge",
       edgeVoice: getSelectedEdgeVoice(),
-      openAiVoice: document.getElementById("set-openai-voice")?.value || "nova",
-      webSpeechVoice: document.getElementById("set-webspeech-voice")?.value || "",
-      speechRate: Number(document.getElementById("set-rate")?.value || 1.0),
+      openAiVoice: state.settings?.voice?.openAiVoice || "nova",
+      webSpeechVoice: state.settings?.voice?.webSpeechVoice || "",
+      speechRate: safeRate,
       speechPitch: state.settings?.voice?.speechPitch ?? 1.0,
       sttProvider: state.settings?.voice?.sttProvider || "auto"
     };

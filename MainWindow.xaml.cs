@@ -550,6 +550,10 @@ public partial class MainWindow : Window
             core.Navigate("https://app.local/index.html");
 
             var initSettings = _storage.LoadSettings();
+            if (!initSettings.HasCompletedOnboarding && initSettings.LaunchAtStartup && !IsStartupEnabled())
+            {
+                ApplyStartupSetting(true);
+            }
             if (!initSettings.HasCompletedOnboarding)
             {
                 _ = Dispatcher.BeginInvoke(() => OpenOnboardingWindow());

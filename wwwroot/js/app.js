@@ -408,7 +408,7 @@
       alwaysOnTop: true,
       lockPosition: false,
       fullscreenDnd: true,
-      launchAtStartup: false,
+      launchAtStartup: true,
       petX: -1,
       petY: -1,
       showChineseSubtitles: true,
@@ -1865,14 +1865,14 @@
     return rawId || "custom";
   }
 
-  function buildAllEntriesIndex() {
+  function buildAllEntriesIndex(includeAllBooks = false) {
     const map = new Map();
     const enabledSet = new Set(getEnabledBooks());
     const byBook = { toefl: [], blender: [], antigravity: [], dev_compiler: [], all: [] };
     (state.knowledgePacks || []).forEach((pack) => {
       if (pack.enabled === false) return;
       const bId = normalizeBookId(pack.bookId || pack.id || "custom");
-      if (ALL_BUILTIN_BOOKS.includes(bId) && !enabledSet.has(bId)) return;
+      if (!includeAllBooks && ALL_BUILTIN_BOOKS.includes(bId) && !enabledSet.has(bId)) return;
       (pack.entries || []).forEach((e) => {
         if (!e || !e.word || !e.meaning) return;
         const key = e.word.trim().toLowerCase();
@@ -2040,10 +2040,13 @@
 
   function unlockExtraDailyWords(count = 5, preferredBook = "all") {
     const today = todayStr();
-    const { byBook } = buildAllEntriesIndex();
+    const normPreferred = preferredBook === "all" ? "all" : normalizeBookId(preferredBook);
+    const { byBook } = buildAllEntriesIndex(true);
     const vp = state.vocabProgress;
     const inQueueSet = new Set(vp.dailyQueue);
-    const sourceList = (preferredBook && byBook[preferredBook]?.length) ? byBook[preferredBook] : byBook.all;
+    const sourceList = (normPreferred && normPreferred !== "all" && byBook[normPreferred]?.length)
+      ? byBook[normPreferred]
+      : byBook.all;
     let added = 0;
     for (const e of sourceList) {
       if (added >= count) break;
@@ -2504,16 +2507,18 @@
   function ensureTodayBatch(bookOverride = null) {
     ensureDailyActivePool(false);
     const activeBook = resolveActiveQuizBook(bookOverride);
-    const { batches, batchSize } = getDailyBatchesForBook(activeBook, true);
+    const { batches, batchSize, totalWordsInBook, learnedOrMasteredCount } = getDailyBatchesForBook(activeBook, true);
     updateDailyProgressBadges();
-    return { activeBook, batches, batchSize };
+    return { activeBook, batches, batchSize, totalWordsInBook, learnedOrMasteredCount };
   }
 
   function getDailyBatchesForBook(activeBook, ensureFirstBatch = true) {
     const normActive = normalizeBookId(activeBook);
     const batchSize = getDailyBatchSize();
-    const { map } = buildAllEntriesIndex();
-    const vp = state.vocabProgress;
+    const { map, byBook } = buildAllEntriesIndex(true);
+    const vp = state.vocabProgress || normalizeVocabProgress(null);
+    state.vocabProgress = vp;
+
     const collectBookQueue = () => {
       const seen = new Set();
       const items = [];
@@ -2533,11 +2538,34 @@
       items = collectBookQueue();
     }
 
+    // Strict guard: never return empty batches if the book still has unseen/available words!
+    const bookEntries = byBook[normActive] || [];
+    const totalWordsInBook = bookEntries.length;
+    const learnedOrMasteredCount = bookEntries.reduce((n, e) => {
+      const p = getWordProgress(e.word);
+      return n + (p && p.status !== "unseen" ? 1 : 0);
+    }, 0);
+
+    if (ensureFirstBatch && items.length === 0 && totalWordsInBook > 0 && learnedOrMasteredCount < totalWordsInBook) {
+      const unseenFallback = bookEntries.filter((e) => {
+        const p = getWordProgress(e.word);
+        return !p || p.status === "unseen";
+      }).slice(0, batchSize);
+      const today = todayStr();
+      unseenFallback.forEach((e) => {
+        const k = e.word.toLowerCase();
+        if (!vp.dailyQueue.includes(k)) vp.dailyQueue.push(k);
+        upsertWordProgress(e, { status: "unseen", unlockedDate: today });
+      });
+      if (unseenFallback.length > 0) saveVocabProgress();
+      items = unseenFallback;
+    }
+
     const batches = [];
     for (let i = 0; i < items.length; i += batchSize) {
       batches.push(items.slice(i, i + batchSize));
     }
-    return { batches, batchSize };
+    return { batches, batchSize, totalWordsInBook, learnedOrMasteredCount };
   }
 
   function startReviewMode(bookOverride = null, allowEarly = false) {
@@ -2647,11 +2675,48 @@
     }
 
     syncQuizModeTabs("learn");
-    const { batches } = ensureTodayBatch(activeBook);
+
+    // If knowledge packs haven't finished loading yet, show a loading state and fetch them asynchronously
+    if (!state.knowledgePacks || state.knowledgePacks.length === 0) {
+      closeModals();
+      toggleFloatingPanel("quiz", true);
+      setHeaderRestudyVisible(false);
+      const body = document.getElementById("quiz-body");
+      const titleEl = document.getElementById("quiz-card-title");
+      const prog = document.getElementById("quiz-progress-text");
+      if (titleEl) titleEl.textContent = "今日词单";
+      if (prog) prog.textContent = `${getBookDisplayName(activeBook)} · 正在加载词库...`;
+      if (body) {
+        body.innerHTML = `<div class="quiz-caughtup-box"><div class="quiz-caughtup-title">⏳ 正在加载词库...</div><div class="quiz-caughtup-sub">请稍候，马上为你生成第 1 批词单</div></div>`;
+      }
+      HostBridge.rpc("getInitialState").then((init) => {
+        if (init?.knowledgePacks?.length) {
+          state.knowledgePacks = init.knowledgePacks;
+          if (init.vocabProgress) state.vocabProgress = normalizeVocabProgress(init.vocabProgress);
+          startWordQuiz(false, false, activeBook, options);
+        }
+      });
+      return;
+    }
+
+    const { batches, totalWordsInBook, learnedOrMasteredCount } = ensureTodayBatch(activeBook);
     if (!batches.length) {
       closeModals();
       toggleFloatingPanel("quiz", true);
-      renderCaughtUpCard(activeBook);
+      if (totalWordsInBook > 0 && learnedOrMasteredCount >= totalWordsInBook) {
+        renderCaughtUpCard(activeBook);
+      } else {
+        // Fallback: never show fake completion when totalWordsInBook === 0 or learnedOrMasteredCount === 0
+        const body = document.getElementById("quiz-body");
+        if (body) {
+          body.innerHTML = `<div class="quiz-caughtup-box"><div class="quiz-caughtup-title">📚 词库初始化中</div><div class="quiz-caughtup-sub">未能读取到「${escapeHtml(getBookDisplayName(activeBook))}」词条，请点击重试。</div><div class="toolbar-row" style="justify-content:center;margin-top:8px;"><button type="button" id="btn-retry-load-book" class="primary-btn">重新加载词单</button></div></div>`;
+          document.getElementById("btn-retry-load-book")?.addEventListener("click", async () => {
+            const init = await HostBridge.rpc("getInitialState");
+            if (init?.knowledgePacks) state.knowledgePacks = init.knowledgePacks;
+            startWordQuiz(false, false, activeBook);
+          });
+        }
+      }
       return;
     }
 
@@ -5508,7 +5573,7 @@
       s.dailyNewWordsGoal = 5;
       s.alwaysOnTop = true;
       s.fullscreenDnd = true;
-      s.launchAtStartup = false;
+      s.launchAtStartup = true;
       if (!s.voice) s.voice = defaultSettings().voice;
       s.voice.ttsProvider = "edge";
       s.voice.edgeVoice = "en-GB-SoniaNeural";
@@ -5522,6 +5587,7 @@
       s.dailyNewWordsGoal = obState.dailyGoal;
       s.alwaysOnTop = true;
       s.fullscreenDnd = true;
+      s.launchAtStartup = true;
       if (!s.voice) s.voice = defaultSettings().voice;
       s.voice.ttsProvider = "edge";
       s.voice.edgeVoice = obState.voice;

@@ -25,7 +25,7 @@ public class AppSettings
     public bool AlwaysOnTop { get; set; } = true;
     public bool LockPosition { get; set; } = false;
     public bool FullscreenDnd { get; set; } = true;
-    public bool LaunchAtStartup { get; set; } = false;
+    public bool LaunchAtStartup { get; set; } = true;
     public double PetX { get; set; } = -1; // -1 means auto bottom-right
     public double PetY { get; set; } = -1;
     // Legacy bool retained for backward compatibility; ChineseSubtitleMode takes precedence when set

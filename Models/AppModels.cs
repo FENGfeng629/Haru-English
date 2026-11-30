@@ -12,13 +12,13 @@ public class AppSettings
     // A1 | A2 | B1 | B2 | C1 | C2
     public string EnglishLevel { get; set; } = "B1";
     // all | weak | toefl | blender | antigravity | <knowledgePackId>
-    public string QuizPackId { get; set; } = "all";
+    public string QuizPackId { get; set; } = "toefl";
     // Daily Active Pool settings: 5 | 10 | 15 | 20
-    public int DailyNewWordsGoal { get; set; } = 10;
-    // Checked vocab modules for daily equal-split pool (e.g. ["toefl","blender"] => 50% each)
-    public List<string> DailyFocusBooks { get; set; } = new() { "toefl", "blender" };
+    public int DailyNewWordsGoal { get; set; } = 5;
+    // Checked vocab modules for daily equal-split pool
+    public List<string> DailyFocusBooks { get; set; } = new() { "toefl" };
     // Enabled built-in vocab books (disabled books are hidden from Quiz, Vocab Hub & Daily Pool)
-    public List<string> EnabledBooks { get; set; } = new() { "toefl", "blender", "antigravity", "dev_compiler" };
+    public List<string> EnabledBooks { get; set; } = new() { "toefl" };
     // Legacy ratio retained for backward compatibility
     public string DailyFocusRatio { get; set; } = "single_book";
     public string ModelUrl { get; set; } = "models/haru/haru_greeter_t03.model3.json";
@@ -72,7 +72,7 @@ public class VoiceConfig
     // edge | openai | webspeech
     public string TtsProvider { get; set; } = "edge";
     // Edge neural voice name or OpenAI voice or WebSpeech voice name
-    public string EdgeVoice { get; set; } = "en-US-AnaNeural";
+    public string EdgeVoice { get; set; } = "en-GB-SoniaNeural";
     public string OpenAiVoice { get; set; } = "nova";
     public string WebSpeechVoice { get; set; } = "";
     public double SpeechRate { get; set; } = 1.0;

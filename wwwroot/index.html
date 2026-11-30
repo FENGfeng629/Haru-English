@@ -1105,7 +1105,7 @@
 
             <div class="ob-label">主题模式</div>
             <div class="ob-theme-grid" role="group" aria-label="引导主题模式">
-              <button type="button" class="ob-choice-card" data-ob-theme="light">
+              <button type="button" class="ob-choice-card active" data-ob-theme="light">
                 <span class="ob-choice-icon">☀️</span>
                 <strong>浅色</strong>
               </button>
@@ -1113,7 +1113,7 @@
                 <span class="ob-choice-icon">🌙</span>
                 <strong>深色</strong>
               </button>
-              <button type="button" class="ob-choice-card active" data-ob-theme="system">
+              <button type="button" class="ob-choice-card" data-ob-theme="system">
                 <span class="ob-choice-icon">💻</span>
                 <strong>跟随系统</strong>
               </button>
@@ -1131,43 +1131,44 @@
           <!-- Step 2: Learning Direction & Daily Goal -->
           <div id="ob-step-2" class="ob-step-pane hidden">
             <h3 class="ob-title">一键定制你的学习方向</h3>
-            <p class="ob-desc">可多选场景词库，后台将自动按比例均分每日词单。</p>
+            <p class="ob-desc">请手动勾选需要学习的词库方向（可多选）。</p>
 
             <div class="ob-book-grid" role="group" aria-label="选择学习方向">
-              <button type="button" class="ob-book-card active" data-ob-book="toefl">
+              <button type="button" class="ob-book-card" data-ob-book="toefl">
                 <div class="ob-book-head">
                   <strong>🎓 托福 TOEFL</strong>
-                  <span class="ob-book-pct" data-ob-pct="toefl">50%</span>
+                  <span class="ob-book-check" aria-hidden="true"></span>
                 </div>
                 <span class="ob-book-sub">4200+ 核心学术高频词</span>
               </button>
-              <button type="button" class="ob-book-card active" data-ob-book="blender">
+              <button type="button" class="ob-book-card" data-ob-book="blender">
                 <div class="ob-book-head">
                   <strong>🧊 Blender 3D</strong>
-                  <span class="ob-book-pct" data-ob-pct="blender">50%</span>
+                  <span class="ob-book-check" aria-hidden="true"></span>
                 </div>
                 <span class="ob-book-sub">界面按钮与快捷键英汉对照</span>
               </button>
               <button type="button" class="ob-book-card" data-ob-book="antigravity">
                 <div class="ob-book-head">
                   <strong>🚀 Antigravity</strong>
-                  <span class="ob-book-pct" data-ob-pct="antigravity">0%</span>
+                  <span class="ob-book-check" aria-hidden="true"></span>
                 </div>
                 <span class="ob-book-sub">IDE 面板与斜杠命令速记</span>
               </button>
               <button type="button" class="ob-book-card" data-ob-book="dev_compiler">
                 <div class="ob-book-head">
                   <strong>💻 编程与编译</strong>
-                  <span class="ob-book-pct" data-ob-pct="dev_compiler">0%</span>
+                  <span class="ob-book-check" aria-hidden="true"></span>
                 </div>
                 <span class="ob-book-sub">报错排查、编译术语与键位</span>
               </button>
             </div>
+            <div id="ob-book-error" class="ob-inline-warn hidden">请至少勾选 1 个学习方向后再继续</div>
 
-            <div class="ob-label" style="margin-top:12px;">每日新词目标</div>
+            <div class="ob-label" style="margin-top:10px;">每日新词目标</div>
             <div class="ob-goal-row" role="group" aria-label="每日新词目标">
-              <button type="button" class="ob-goal-pill" data-ob-goal="5">5 词</button>
-              <button type="button" class="ob-goal-pill active" data-ob-goal="10">10 词（推荐）</button>
+              <button type="button" class="ob-goal-pill active" data-ob-goal="5">5 词</button>
+              <button type="button" class="ob-goal-pill" data-ob-goal="10">10 词</button>
               <button type="button" class="ob-goal-pill" data-ob-goal="15">15 词</button>
             </div>
           </div>

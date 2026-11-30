@@ -398,10 +398,10 @@
       petScale: 1.0,
       activityLevel: "normal",
       englishLevel: "B1",
-      quizPackId: "all",
-      dailyNewWordsGoal: 10,
-      dailyFocusBooks: ["toefl", "blender"],
-      enabledBooks: ["toefl", "blender", "antigravity", "dev_compiler"],
+      quizPackId: "toefl",
+      dailyNewWordsGoal: 5,
+      dailyFocusBooks: ["toefl"],
+      enabledBooks: ["toefl"],
       dailyFocusRatio: "single_book",
       modelUrl: "models/haru/haru_greeter_t03.model3.json",
       alwaysOnTop: true,
@@ -421,7 +421,7 @@
       uiBorderColor: "blue",
       hotkeys: { talk: "Alt+T", quiz: "Alt+Q", review: "Alt+R", togglePet: "Alt+H" },
       api: { providerPreset: "openai", baseUrl: "https://api.openai.com/v1", apiKey: "", model: "gpt-4o-mini", whisperModel: "whisper-1", ttsModel: "tts-1", temperature: 0.7 },
-      voice: { ttsProvider: "edge", edgeVoice: "en-US-AnaNeural", openAiVoice: "nova", webSpeechVoice: "", speechRate: 1.0, speechPitch: 1.0, sttProvider: "auto" },
+      voice: { ttsProvider: "edge", edgeVoice: "en-GB-SoniaNeural", openAiVoice: "nova", webSpeechVoice: "", speechRate: 1.0, speechPitch: 1.0, sttProvider: "auto" },
       cloudSync: { provider: "none", endpoint: "", username: "", tokenOrPassword: "", remoteFileName: "haru-english-pet-sync.json", gistId: "", autoSync: false, lastSyncAt: "" }
     };
   }
@@ -4138,7 +4138,7 @@
   const ACTIVITY_HINTS = {
     off: "已关闭主动待机抽查，仅在你手动点击 Quiz 或按下快捷键时测验。",
     quiet: "待机满 30 分钟且未在全屏状态下，主动发起一组单词抽查。",
-    normal: "待机满 12 分钟自动发起一组 4 题单词复习测验（推荐）。",
+    normal: "待机满 12 分钟自动发起一组 4 题单词复习测验。",
     lively: "高强度伴学：待机满 5 分钟即发起一次快速单词抽查。",
     super: "高强度伴学：待机满 2 分钟即发起一次快速单词抽查。"
   };
@@ -5350,10 +5350,10 @@
 
   const obState = {
     step: 1,
-    theme: "system",
+    theme: "light",
     accent: "blue",
-    books: ["toefl", "blender"],
-    dailyGoal: 10,
+    books: [],
+    dailyGoal: 5,
     voice: "en-GB-SoniaNeural",
     haruApp: null,
     haruModel: null,
@@ -5403,22 +5403,14 @@
   }
 
   function renderOnboardingBooksPct() {
-    const active = obState.books.length ? obState.books : ["toefl"];
-    const count = active.length;
-    const basePct = Math.floor(100 / count);
-    let rem = 100 - basePct * count;
-    const pctMap = {};
-    active.forEach((id) => {
-      pctMap[id] = basePct + (rem > 0 ? 1 : 0);
-      if (rem > 0) rem--;
-    });
     ALL_BUILTIN_BOOKS.forEach((id) => {
-      const on = active.includes(id);
+      const on = obState.books.includes(id);
       const card = document.querySelector(`[data-ob-book="${id}"]`);
-      const pctEl = document.querySelector(`[data-ob-pct="${id}"]`);
       if (card) card.classList.toggle("active", on);
-      if (pctEl) pctEl.textContent = on ? `${pctMap[id]}%` : "0%";
     });
+    if (obState.books.length > 0) {
+      document.getElementById("ob-book-error")?.classList.add("hidden");
+    }
   }
 
   function renderOnboardingStep() {
@@ -5479,18 +5471,15 @@
   }
 
   function openOnboardingView() {
-    const s = state.settings || defaultSettings();
+    // Always start fresh from clean initial state (never echo previous personalization!)
     obState.step = 1;
-    obState.theme = s.uiTheme || "system";
-    obState.accent = ["blue", "pink", "purple", "green"].includes(s.uiBorderColor) ? s.uiBorderColor : "blue";
-    const curEnabled = Array.isArray(s.enabledBooks) && s.enabledBooks.length > 0
-      ? s.enabledBooks.filter((id) => ALL_BUILTIN_BOOKS.includes(id))
-      : ["toefl", "blender"];
-    obState.books = curEnabled.length > 0 ? curEnabled : ["toefl", "blender"];
-    obState.dailyGoal = [5, 10, 15].includes(Number(s.dailyNewWordsGoal)) ? Number(s.dailyNewWordsGoal) : 10;
-    const curVoice = s.voice?.edgeVoice;
-    obState.voice = CURATED_EDGE_VOICES.includes(curVoice) ? curVoice : "en-GB-SoniaNeural";
+    obState.theme = "light";
+    obState.accent = "blue";
+    obState.books = [];
+    obState.dailyGoal = 5;
+    obState.voice = "en-GB-SoniaNeural";
 
+    document.getElementById("ob-book-error")?.classList.add("hidden");
     document.getElementById("settings-modal")?.classList.add("hidden");
     document.getElementById("onboarding-modal")?.classList.remove("hidden");
     applyAppearance(obState.theme, obState.accent);
@@ -5511,18 +5500,18 @@
 
     if (useSkipDefaults) {
       // Safe fallback defaults when skipping onboarding (never leave books empty!)
-      s.uiTheme = "system";
+      s.uiTheme = "light";
       s.uiBorderColor = "blue";
-      s.enabledBooks = ["toefl", "blender"];
-      s.dailyFocusBooks = ["toefl", "blender"];
+      s.enabledBooks = ["toefl"];
+      s.dailyFocusBooks = ["toefl"];
       s.quizPackId = "toefl";
-      s.dailyNewWordsGoal = 10;
+      s.dailyNewWordsGoal = 5;
       s.alwaysOnTop = true;
       s.fullscreenDnd = true;
       s.launchAtStartup = false;
       if (!s.voice) s.voice = defaultSettings().voice;
       s.voice.ttsProvider = "edge";
-      s.voice.edgeVoice = s.voice.edgeVoice || "en-GB-SoniaNeural";
+      s.voice.edgeVoice = "en-GB-SoniaNeural";
     } else {
       const books = obState.books.length > 0 ? [...obState.books] : ["toefl"];
       s.uiTheme = obState.theme;
@@ -5577,14 +5566,13 @@
       });
     });
 
-    // Step 2: Multi-select learning books & daily goal
+    // Step 2: Multi-select learning books (all start unchecked, user manually checks) & daily goal
     document.querySelectorAll("[data-ob-book]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = btn.dataset.obBook;
         if (!id) return;
         const idx = obState.books.indexOf(id);
         if (idx >= 0) {
-          if (obState.books.length <= 1) return; // keep at least 1 book selected
           obState.books.splice(idx, 1);
         } else {
           obState.books.push(id);
@@ -5636,6 +5624,10 @@
     });
 
     document.getElementById("btn-ob-next")?.addEventListener("click", () => {
+      if (obState.step === 2 && obState.books.length === 0) {
+        document.getElementById("ob-book-error")?.classList.remove("hidden");
+        return;
+      }
       if (obState.step < 3) {
         obState.step++;
         renderOnboardingStep();

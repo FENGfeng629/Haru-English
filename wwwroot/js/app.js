@@ -5459,6 +5459,25 @@
     renderOnboardingBooksPct();
   }
 
+  const OB_GREETINGS = {
+    "en-GB-SoniaNeural": "Hello! I'm Haru with a British accent. Lovely to meet you, let's learn English together!",
+    "en-US-AvaMultilingualNeural": "Hi there! I'm Haru with an American accent. Super excited to practice English with you every day!"
+  };
+
+  function prewarmOnboardingGreetings() {
+    if (!window.HostBridge || typeof HostBridge.prewarmTts !== "function") return;
+    const baseVoice = {
+      ...(state.settings?.voice || defaultSettings().voice),
+      ttsProvider: "edge",
+      speechRate: 1.0,
+      speechPitch: 1.0
+    };
+    HostBridge.prewarmTts([
+      { text: OB_GREETINGS["en-GB-SoniaNeural"], voice: { ...baseVoice, edgeVoice: "en-GB-SoniaNeural" } },
+      { text: OB_GREETINGS["en-US-AvaMultilingualNeural"], voice: { ...baseVoice, edgeVoice: "en-US-AvaMultilingualNeural" } }
+    ]);
+  }
+
   function openOnboardingView() {
     const s = state.settings || defaultSettings();
     obState.step = 1;
@@ -5477,6 +5496,7 @@
     applyAppearance(obState.theme, obState.accent);
     renderOnboardingStep();
     initOnboardingHaru();
+    prewarmOnboardingGreetings();
   }
 
   function closeOnboardingView() {
@@ -5595,13 +5615,16 @@
       const cfg = {
         ...(state.settings?.voice || defaultSettings().voice),
         ttsProvider: "edge",
-        edgeVoice: obState.voice
+        edgeVoice: obState.voice,
+        speechRate: 1.0,
+        speechPitch: 1.0
       };
-      const greeting = obState.voice === "en-GB-SoniaNeural"
-        ? "Hello! I'm Haru with a British accent. Lovely to meet you, let's learn English together!"
-        : "Hi there! I'm Haru with an American accent. Super excited to practice English with you every day!";
-      await VoiceEngine.speak(greeting, cfg);
-      if (btn) btn.innerHTML = "<span>🔊 试听问候</span>";
+      const greeting = OB_GREETINGS[obState.voice] || OB_GREETINGS["en-GB-SoniaNeural"];
+      try {
+        await VoiceEngine.speak(greeting, cfg);
+      } finally {
+        if (btn) btn.innerHTML = "<span>🔊 试听问候</span>";
+      }
     });
 
     // Navigation buttons

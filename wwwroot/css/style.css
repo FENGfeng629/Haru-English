@@ -5434,3 +5434,20 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   color: #E11D48;
   border-color: rgba(244, 63, 94, 0.25);
 }
+
+/* ==================== SPEECH BUBBLE COUNTDOWN & SMOOTH FADE ==================== */
+.bubble-countdown {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-right: 4px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.speech-bubble.fading {
+  opacity: 0 !important;
+  transform: translateY(-4px);
+  transition: opacity 0.24s ease, transform 0.24s ease !important;
+}

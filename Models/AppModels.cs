@@ -120,7 +120,9 @@ public class StudyStats
 {
     public long TotalStudySeconds { get; set; } = 0;
     public int LastHourMilestone { get; set; } = 0;
-    public string LastStudyDate { get; set; } = ""; // yyyy-MM-dd
+    public string LastStudyDate { get; set; } = ""; // yyyy-MM-dd (Beijing Time)
+    public string LastOpenedDate { get; set; } = ""; // yyyy-MM-dd (Beijing Time)
+    public string LastInteractionDate { get; set; } = ""; // yyyy-MM-dd (Beijing Time)
     public int StreakDays { get; set; } = 0;
     public int QuizzesCompleted { get; set; } = 0;
     public int TotalQuizCorrect { get; set; } = 0;

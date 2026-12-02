@@ -432,6 +432,8 @@
       totalStudySeconds: 0,
       lastHourMilestone: 0,
       lastStudyDate: "",
+      lastOpenedDate: "",
+      lastInteractionDate: "",
       streakDays: 0,
       quizzesCompleted: 0,
       totalQuizCorrect: 0,
@@ -1058,7 +1060,80 @@
     });
   }
 
-  // ==================== SPEECH BUBBLE ====================
+  // ==================== SPEECH BUBBLE (AUTO-FADE + HOVER PAUSE + COUNTDOWN) ====================
+  const bubbleCountdown = {
+    remainingMs: 0,
+    lastTickAt: 0,
+    intervalId: null,
+    fadeTimerId: null,
+    hovered: false,
+    active: false
+  };
+
+  function clearBubbleCountdown() {
+    if (bubbleCountdown.intervalId) {
+      clearInterval(bubbleCountdown.intervalId);
+      bubbleCountdown.intervalId = null;
+    }
+    if (bubbleCountdown.fadeTimerId) {
+      clearTimeout(bubbleCountdown.fadeTimerId);
+      bubbleCountdown.fadeTimerId = null;
+    }
+    bubbleCountdown.active = false;
+    bubbleCountdown.remainingMs = 0;
+    const cdEl = document.getElementById("bubble-countdown");
+    if (cdEl) cdEl.textContent = "";
+  }
+
+  function updateBubbleCountdownLabel() {
+    const cdEl = document.getElementById("bubble-countdown");
+    if (!cdEl) return;
+    if (!bubbleCountdown.active) {
+      cdEl.textContent = "";
+      return;
+    }
+    if (bubbleCountdown.hovered) {
+      cdEl.textContent = "已暂停";
+    } else {
+      const secs = Math.max(1, Math.ceil(bubbleCountdown.remainingMs / 1000));
+      cdEl.textContent = `${secs}s 后收起`;
+    }
+  }
+
+  function startBubbleCountdown(durationMs) {
+    clearBubbleCountdown();
+    if (!durationMs || durationMs <= 0) return;
+    bubbleCountdown.active = true;
+    bubbleCountdown.remainingMs = durationMs;
+    bubbleCountdown.lastTickAt = Date.now();
+    updateBubbleCountdownLabel();
+
+    bubbleCountdown.intervalId = setInterval(() => {
+      if (!bubbleCountdown.active) return;
+      const now = Date.now();
+      if (bubbleCountdown.hovered) {
+        bubbleCountdown.lastTickAt = now;
+        updateBubbleCountdownLabel();
+        return;
+      }
+      const delta = now - bubbleCountdown.lastTickAt;
+      bubbleCountdown.lastTickAt = now;
+      bubbleCountdown.remainingMs -= delta;
+      if (bubbleCountdown.remainingMs <= 0) {
+        clearBubbleCountdown();
+        const bubble = document.getElementById("speech-bubble");
+        if (bubble && !bubble.classList.contains("hidden")) {
+          bubble.classList.add("fading");
+          bubbleCountdown.fadeTimerId = setTimeout(() => {
+            if (!bubbleCountdown.hovered) hideBubble(false);
+          }, 240);
+        }
+        return;
+      }
+      updateBubbleCountdownLabel();
+    }, 200);
+  }
+
   function showBubble(en, zh = "", opts = {}) {
     if (IS_SETTINGS_VIEW) {
       flashAutoSaved(zh || en || "已完成");
@@ -1070,6 +1145,7 @@
     const zhEl = document.getElementById("bubble-zh");
     const extraEl = document.getElementById("bubble-extra");
 
+    bubble.classList.remove("fading");
     badge.textContent = opts.badge || "Haru";
     enEl.textContent = en || "";
     const zhMode = getChineseMode();
@@ -1091,7 +1167,8 @@
     }
 
     extraEl.innerHTML = "";
-    if (opts.actions && opts.actions.length) {
+    const hasActions = !!(opts.actions && opts.actions.length);
+    if (hasActions) {
       opts.actions.forEach((act) => {
         const btn = document.createElement("button");
         btn.className = act.primary ? "primary-btn" : "mini-tag-btn";
@@ -1121,18 +1198,44 @@
     }
 
     clearTimeout(state.bubbleTimer);
-    if (!opts.sticky) {
-      state.bubbleTimer = setTimeout(hideBubble, opts.duration || 8500);
+    // All automatic bubbles auto-fade (10s for interactive/greeting, 8s for pure-text) with hover-pause!
+    const autoMs = opts.sticky ? 0 : (opts.duration || (hasActions ? 10000 : 8000));
+    if (autoMs > 0) {
+      startBubbleCountdown(autoMs);
+    } else {
+      clearBubbleCountdown();
     }
   }
 
   function hideBubble(stopAudio = false) {
-    document.getElementById("speech-bubble").classList.add("hidden");
+    clearBubbleCountdown();
+    clearTimeout(state.bubbleTimer);
+    const bubble = document.getElementById("speech-bubble");
+    if (bubble) {
+      bubble.classList.remove("fading");
+      bubble.classList.add("hidden");
+    }
     if (stopAudio) {
       VoiceEngine.stopSpeaking();
     }
     syncWindowBounds(true);
   }
+
+  const speechBubbleEl = document.getElementById("speech-bubble");
+  speechBubbleEl?.addEventListener("mouseenter", () => {
+    bubbleCountdown.hovered = true;
+    speechBubbleEl.classList.remove("fading");
+    if (bubbleCountdown.fadeTimerId) {
+      clearTimeout(bubbleCountdown.fadeTimerId);
+      bubbleCountdown.fadeTimerId = null;
+    }
+    updateBubbleCountdownLabel();
+  });
+  speechBubbleEl?.addEventListener("mouseleave", () => {
+    bubbleCountdown.hovered = false;
+    bubbleCountdown.lastTickAt = Date.now();
+    updateBubbleCountdownLabel();
+  });
 
   document.getElementById("bubble-close-btn").onclick = () => hideBubble(true);
   document.getElementById("bubble-speak-btn").onclick = () => {
@@ -3807,6 +3910,13 @@
   function markUserInteraction() {
     state.lastInteractionTime = Date.now();
     state.lastActiveStudyPing = Date.now();
+    if (state.stats) {
+      const today = todayStr();
+      if (state.stats.lastInteractionDate !== today) {
+        state.stats.lastInteractionDate = today;
+        saveStats();
+      }
+    }
   }
 
   function recordStudyStreakOnly() {
@@ -3834,27 +3944,44 @@
   }
 
   function checkAbsenceReminder() {
+    const today = todayStr();
+    const latestActive = [
+      state.stats?.lastOpenedDate,
+      state.stats?.lastInteractionDate,
+      state.stats?.lastStudyDate
+    ]
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d || ""))
+      .sort()
+      .pop() || "";
+
+    // Immediately record today's Beijing open date so this check never repeats today
+    if (state.stats && state.stats.lastOpenedDate !== today) {
+      state.stats.lastOpenedDate = today;
+      saveStats();
+    }
+
     if (!state.settings.enableAbsenceReminder) return;
-    const last = state.stats.lastStudyDate;
-    if (!last) {
+
+    if (!latestActive) {
       showBubble(
-        "Hello! I'm Haru, your English desktop pet. Click the tray next to me anytime to chat or practice!",
-        "你好呀！我是你的英语桌宠 Haru～点击我旁边的悬浮托盘或右下角系统托盘，就能随时练口语、测单词、做表情动作哦！",
-        { badge: "Welcome", speak: state.settings.autoSpeak, duration: 9000 }
+        "Hello! I'm Haru, your desktop learning buddy. Click the tray next to me anytime to chat or practice!",
+        "你好呀！我是 Haru～点击我旁边的悬浮条，随时可以轻松看几个词或聊两句哦！",
+        { badge: "Welcome", speak: state.settings.autoSpeak, duration: 10000 }
       );
       return;
     }
 
-    const gap = daysBetween(last, todayStr());
+    // Active yesterday or today (gap <= 1 Beijing calendar day) -> never show reunion reminder!
+    const gap = daysBetween(latestActive, today);
     if (gap >= 2) {
-      HaruPet.performAction("pouting");
+      HaruPet.performAction("happy");
       showBubble(
-        `I missed you! It's been ${gap} days since our last English session. Ready for a quick warm-up quiz?`,
-        `好想你呀！你已经 ${gap} 天没有学英语啦～要不要现在做一组超轻松的单词热身？`,
+        "Welcome back! Ready for a quick warm-up whenever you are~",
+        "好久不见呀！今天忙的话不用有压力，随时可以轻松看几个词或聊两句~",
         {
-          badge: `💌 ${gap}天未学习提醒`,
+          badge: "好久不见",
           speak: state.settings.autoSpeak,
-          sticky: true,
+          duration: 10000,
           actions: [
             { label: "📝 马上热身", primary: true, onClick: () => startWordQuiz(false) },
             { label: "💬 聊两句", onClick: () => toggleFloatingPanel("chat", true) }

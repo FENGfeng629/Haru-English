@@ -9,7 +9,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>HaruEnglishPet</AssemblyName>
     <RootNamespace>HaruEnglishPet</RootNamespace>
-    <ApplicationTitle>Haru English</ApplicationTitle>
+    <ApplicationTitle>HaruMate</ApplicationTitle>
+    <Product>HaruMate</Product>
     <ApplicationIcon>haru.ico</ApplicationIcon>
   </PropertyGroup>
 

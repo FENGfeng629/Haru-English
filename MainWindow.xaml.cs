@@ -564,7 +564,7 @@ public partial class MainWindow : Window
             DebugLog($"InitWebViewAsync EXCEPTION: {ex}");
             System.Windows.MessageBox.Show(
                 $"初始化 WebView2 失败：{ex.Message}\n请确认已安装 Microsoft Edge WebView2 Runtime。",
-                "Haru English Pet",
+                "HaruMate",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
             System.Windows.Application.Current.Shutdown();
@@ -2031,7 +2031,7 @@ public partial class MainWindow : Window
         _trayIcon = new Forms.NotifyIcon
         {
             Icon = _generatedIcon,
-            Text = "Haru English",
+            Text = "HaruMate",
             Visible = true,
             ContextMenuStrip = menu
         };

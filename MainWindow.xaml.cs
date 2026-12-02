@@ -146,6 +146,7 @@ public partial class MainWindow : Window
     private readonly StorageService _storage;
     private readonly AiApiService _ai = new();
     private readonly LocalOcrService _localOcr = new();
+    private readonly FreeTranslateService _freeTranslate = new();
     private readonly TtsService _tts;
     private readonly CloudSyncService _cloud = new();
 
@@ -1801,11 +1802,71 @@ public partial class MainWindow : Window
                 return await _ai.ChatAsync(settings.Api, settings.EnglishLevel, userMsg, history, weak, settings.CorrectionStyle, activeStudyWords, imageDataUrl);
             }
 
+            case "freeTranslate":
+            {
+                var toLang = payload["to"]?.ToString();
+                var list = new List<string>();
+                if (payload["texts"] is JsonArray arr)
+                {
+                    foreach (var n in arr)
+                    {
+                        list.Add(n?.ToString() ?? "");
+                    }
+                }
+                else
+                {
+                    var single = payload["text"]?.ToString() ?? "";
+                    if (!string.IsNullOrWhiteSpace(single)) list.Add(single);
+                }
+                return await _freeTranslate.TranslateBatchAsync(list, toLang);
+            }
+
             case "aiTranslate":
             {
                 var settings = _storage.LoadSettings();
                 var text = payload["text"]?.ToString() ?? "";
-                return await _ai.TranslateAsync(settings.Api, text, settings.EnglishLevel);
+
+                // If AI API is configured (or local Ollama), use full AI translation with grammar & keywords
+                var aiRes = await _ai.TranslateAsync(settings.Api, text, settings.EnglishLevel);
+                var isOffline = aiRes["offline"]?.GetValue<bool>() == true;
+                var isOk = aiRes["ok"]?.GetValue<bool>() == true;
+                if (isOk && !isOffline)
+                {
+                    return aiRes;
+                }
+
+                // Seamless fallback to keyless multi-source free sentence translator
+                var isZhInput = FreeTranslateService.ContainsChinese(text);
+                var freeRes = await _freeTranslate.TranslateBatchAsync(new[] { text }, isZhInput ? "en" : "zh-Hans");
+                if (freeRes["ok"]?.GetValue<bool>() == true && freeRes["translations"] is JsonArray trArr && trArr.Count > 0)
+                {
+                    var translated = trArr[0]?.ToString() ?? "";
+                    return new JsonObject
+                    {
+                        ["ok"] = true,
+                        ["isFreeTranslate"] = true,
+                        ["provider"] = freeRes["provider"]?.ToString() ?? "edge",
+                        ["original"] = text,
+                        ["spokenEnglish"] = isZhInput ? translated : text,
+                        ["translation"] = isZhInput ? text : translated,
+                        ["phonetic"] = "",
+                        ["grammarNote"] = "当前由免费基础翻译提供 · 配置 AI API 可解锁语法精讲",
+                        ["emotion"] = "friendly",
+                        ["keyWords"] = new JsonArray()
+                    };
+                }
+
+                return new JsonObject
+                {
+                    ["ok"] = false,
+                    ["original"] = text,
+                    ["spokenEnglish"] = text,
+                    ["translation"] = freeRes["error"]?.ToString() ?? "免费翻译服务暂时不可达，请检查网络后重试。",
+                    ["phonetic"] = "",
+                    ["grammarNote"] = "",
+                    ["emotion"] = "shy",
+                    ["keyWords"] = new JsonArray()
+                };
             }
 
             case "readClipboardImage":

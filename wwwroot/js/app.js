@@ -1294,7 +1294,7 @@
     const input = document.getElementById("chat-input");
     if (input && !isScan) {
       input.placeholder = isTranslate
-        ? "输入英文或中文，立即翻译并提取重点词..."
+        ? "输入英文或中文立即翻译，也支持 Ctrl+V 粘贴截图识字..."
         : `用英语和 Haru 聊天 (${state.settings.englishLevel})，支持 Ctrl+V 粘贴图片...`;
     }
     syncDockActiveButtons();
@@ -1521,7 +1521,7 @@
       }
     });
 
-    // Support Ctrl+V pasting screenshots / images directly into Chat
+    // Support Ctrl+V pasting screenshots / images directly into Chat or Translate
     input.addEventListener("paste", (e) => {
       const items = e.clipboardData?.items;
       if (!items) return;
@@ -1530,7 +1530,12 @@
           const file = it.getAsFile();
           if (file) {
             e.preventDefault();
-            attachChatImageFile(file);
+            if (state.chatMode === "translate" || state.chatMode === "scan") {
+              setChatMode("scan");
+              analyzeUiScreenshotFile(file);
+            } else {
+              attachChatImageFile(file);
+            }
             return;
           }
         }
@@ -1544,8 +1549,12 @@
       e.preventDefault();
       const file = e.dataTransfer?.files?.[0];
       if (file && file.type.startsWith("image/")) {
-        if (state.chatMode === "scan") analyzeUiScreenshotFile(file);
-        else attachChatImageFile(file);
+        if (state.chatMode === "scan" || state.chatMode === "translate") {
+          setChatMode("scan");
+          analyzeUiScreenshotFile(file);
+        } else {
+          attachChatImageFile(file);
+        }
       }
     });
 
@@ -1646,6 +1655,31 @@
     if (state.chatMode === "translate") {
       state.stats.translationsDone++;
       recordActiveStudySeconds(25);
+
+      // If no AI API is configured, check exact match in local professional vocab first
+      const apiCfg = state.settings?.api || {};
+      const hasAiApi = Boolean((apiCfg.apiKey || "").trim()) || /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(apiCfg.baseUrl || "");
+      if (!hasAiApi) {
+        const { map } = buildAllEntriesIndex(true);
+        const localHit = map.get(text.toLowerCase());
+        if (localHit) {
+          thinkingEl.remove();
+          HaruPet.performAction("friendly");
+          const zhParts = [localHit.meaning];
+          if (localHit.shortcut) zhParts.push(`快捷键：${localHit.shortcut}`);
+          if (localHit.uiLocation) zhParts.push(`位置：${localHit.uiLocation}`);
+          appendAssistantBubble({
+            replyEn: localHit.phonetic ? `${localHit.word}  ${localHit.phonetic}` : localHit.word,
+            replyZh: zhParts.join(" · "),
+            correction: "本地专业词库精确命中 · 配置 AI API 可解锁语法精讲",
+            vocabulary: [{ word: localHit.word, meaning: localHit.meaning, phonetic: localHit.phonetic || "" }],
+            speakText: localHit.word,
+            spoken: state.settings.autoSpeak
+          });
+          return;
+        }
+      }
+
       const res = await HostBridge.rpc("aiTranslate", { text });
       thinkingEl.remove();
 
@@ -4608,7 +4642,7 @@
 
       if (res.engine === "local_ocr") {
         state.uiScan.lastResult = res;
-        renderLocalOcrScanResult(res);
+        await renderLocalOcrScanResult(res);
       } else {
         state.uiScan.lastResult = res.data;
         renderUiScanResult(res.data);
@@ -4759,21 +4793,55 @@
     return { matched, unmatched };
   }
 
-  function renderLocalOcrScanResult(res) {
+  async function renderLocalOcrScanResult(res) {
     const resEl = document.getElementById("ui-scan-result");
     if (!resEl) return;
     const phrases = Array.isArray(res?.phrases) ? res.phrases : [];
     const { matched, unmatched } = matchLocalOcrPhrases(phrases);
-    const totalCount = matched.length + unmatched.length;
-    const manyUnmatched = unmatched.length > 3;
+    const originalUnmatchedCount = unmatched.length;
+    const manyUnmatched = originalUnmatchedCount > 3;
+
+    // Automatically batch-translate unmatched English phrases/sentences via keyless C# FreeTranslateService
+    const translatedExtras = [];
+    const stillUnmatched = [];
+    if (unmatched.length > 0) {
+      const loadingEl = document.getElementById("ui-scan-loading");
+      loadingEl?.classList.remove("hidden");
+      try {
+        const trRes = await HostBridge.rpc("freeTranslate", {
+          texts: unmatched.map((x) => x.word),
+          to: "zh-Hans"
+        });
+        const trList = trRes?.ok && Array.isArray(trRes.translations) ? trRes.translations : [];
+        unmatched.forEach((it, idx) => {
+          const zh = String(trList[idx] || "").trim();
+          if (zh && zh.toLowerCase() !== it.word.toLowerCase()) {
+            translatedExtras.push({
+              ...it,
+              meaning: zh,
+              category: "免费整句翻译"
+            });
+          } else {
+            stillUnmatched.push(it);
+          }
+        });
+      } catch {
+        stillUnmatched.push(...unmatched);
+      } finally {
+        loadingEl?.classList.add("hidden");
+      }
+    }
+
+    const allWithMeaning = [...matched, ...translatedExtras];
+    const totalCount = allWithMeaning.length + stillUnmatched.length;
 
     const bannerHtml = manyUnmatched
       ? `<div class="scan-ocr-banner warn">
-           <span>当前为本地离线识字匹配，检测到部分未知按钮或长句；接入自己的视觉 AI 接口（或本地 Ollama）翻译会更准确完整 →</span>
+           <span>当前为本地离线识字匹配${translatedExtras.length ? " + 免费整句翻译" : ""}，检测到部分未知按钮或长句；接入自己的视觉 AI 接口（或本地 Ollama）翻译会更准确完整 →</span>
            <button type="button" id="btn-ocr-goto-api" class="scan-ocr-config-link">[前往配置]</button>
          </div>`
       : `<div class="scan-ocr-banner subtle">
-           <span>当前使用 Windows 本地离线 OCR 识别</span>
+           <span>当前使用 Windows 本地离线 OCR${translatedExtras.length ? " + 免费基础翻译" : " 识别"}</span>
            <button type="button" id="btn-ocr-goto-api" class="scan-ocr-config-link">[配置视觉 AI 解锁深度解析]</button>
          </div>`;
 
@@ -4788,17 +4856,32 @@
         </div>
         <div class="scan-item-btns">
           <button type="button" class="scan-mini-btn" data-ocr-speak="${escapeHtml(it.word)}" title="发音">🔊</button>
-          <button type="button" class="scan-mini-btn" data-ocr-add-matched="${idx}">+ 收入词库</button>
+          <button type="button" class="scan-mini-btn" data-ocr-add-matched="${idx}">+ 生词本</button>
         </div>
       </div>
     `).join("");
 
-    const unmatchedRows = unmatched.map((it, idx) => `
+    const translatedRows = translatedExtras.map((it, idx) => `
+      <div class="scan-item-row">
+        <div class="scan-item-left">
+          <div class="scan-item-top">
+            <span class="scan-item-word">${escapeHtml(it.word)}</span>
+          </div>
+          <div class="scan-item-meaning">${escapeHtml(it.meaning)}</div>
+        </div>
+        <div class="scan-item-btns">
+          <button type="button" class="scan-mini-btn" data-ocr-speak="${escapeHtml(it.word)}" title="发音">🔊</button>
+          <button type="button" class="scan-mini-btn" data-ocr-add-translated="${idx}">+ 生词本</button>
+        </div>
+      </div>
+    `).join("");
+
+    const unmatchedRows = stillUnmatched.map((it, idx) => `
       <div class="scan-item-row unmatched">
         <div class="scan-item-left">
           <div class="scan-item-top">
             <span class="scan-item-word">${escapeHtml(it.word)}</span>
-            <span class="scan-unmatched-badge">未命中词典</span>
+            <span class="scan-unmatched-badge">待查</span>
           </div>
         </div>
         <div class="scan-item-btns">
@@ -4814,27 +4897,33 @@
       ${bannerHtml}
       <div class="scan-header-card">
         <div>
-          <div class="scan-header-title">离线 OCR 界面识字结果</div>
-          <div class="scan-header-sub">共提取 ${totalCount} 项英文 · 已匹配 ${matched.length} 项${unmatched.length ? ` · 待查 ${unmatched.length} 项` : ""}</div>
+          <div class="scan-header-title">离线 OCR 界面识字与翻译结果</div>
+          <div class="scan-header-sub">共识别 ${totalCount} 项 · 词库命中 ${matched.length} 项${translatedExtras.length ? ` · 整句翻译 ${translatedExtras.length} 项` : ""}${stillUnmatched.length ? ` · 待查 ${stillUnmatched.length} 项` : ""}</div>
         </div>
         <button type="button" id="btn-scan-again" class="scan-mini-btn">重新识图</button>
       </div>
       ${matched.length ? `
         <div class="scan-section-card">
-          <div class="scan-section-title">已匹配本地词库 (${matched.length})</div>
+          <div class="scan-section-title">本地专业词库命中 (${matched.length})</div>
           ${matchedRows}
         </div>
       ` : ""}
-      ${unmatched.length ? `
+      ${translatedExtras.length ? `
         <div class="scan-section-card">
-          <div class="scan-section-title">其他识别到的英文短语 (${unmatched.length})</div>
+          <div class="scan-section-title">整句与短语翻译 (${translatedExtras.length})</div>
+          ${translatedRows}
+        </div>
+      ` : ""}
+      ${stillUnmatched.length ? `
+        <div class="scan-section-card">
+          <div class="scan-section-title">其他识别到的英文 (${stillUnmatched.length})</div>
           ${unmatchedRows}
         </div>
       ` : ""}
-      ${totalCount === 0 ? `<div class="empty-state">未在截图中识别到英文文字，请重新框选包含英文按钮的界面区域。</div>` : ""}
-      ${matched.length > 0 ? `
+      ${totalCount === 0 ? `<div class="empty-state">未在截图中识别到英文文字，请重新框选包含英文按钮或句子的界面区域。</div>` : ""}
+      ${allWithMeaning.length > 0 ? `
         <div class="scan-footer-bar">
-          <button type="button" id="btn-ocr-import-quiz" class="primary-btn">全部导入词库并开始抽查 (${matched.length})</button>
+          <button type="button" id="btn-ocr-import-quiz" class="primary-btn">全部导入词库并开始抽查 (${allWithMeaning.length})</button>
         </div>
       ` : ""}
     `;
@@ -4867,9 +4956,20 @@
         btn.disabled = true;
       });
     });
+    resEl.querySelectorAll("[data-ocr-add-translated]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const item = translatedExtras[Number(btn.dataset.ocrAddTranslated)];
+        if (!item) return;
+        addOrUpdateWeakWord({ ...item, source: "local_ocr_translate" });
+        await saveWeakWords();
+        btn.textContent = "已收入 ✓";
+        btn.classList.add("saved");
+        btn.disabled = true;
+      });
+    });
     resEl.querySelectorAll("[data-ocr-add-unmatched]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const item = unmatched[Number(btn.dataset.ocrAddUnmatched)];
+        const item = stillUnmatched[Number(btn.dataset.ocrAddUnmatched)];
         if (!item) return;
         addOrUpdateWeakWord({ ...item, meaning: "（截图待补充释义）", source: "local_ocr" });
         await saveWeakWords();
@@ -4888,7 +4988,7 @@
         const existingEntries = existingPack ? [...(existingPack.entries || [])] : [];
         const existingKeys = new Set(existingEntries.map((e) => `${(e.word || "").toLowerCase()}::${e.uiSection || ""}`));
         const sectionTitle = "离线 OCR · 截图界面";
-        matched.forEach((it) => {
+        allWithMeaning.forEach((it) => {
           const k = `${it.word.toLowerCase()}::${sectionTitle}`;
           if (!existingKeys.has(k)) {
             existingEntries.push({
@@ -4923,7 +5023,7 @@
           else state.knowledgePacks.push(packToSave);
         }
         const { byBook } = buildAllEntriesIndex(true);
-        launchQuizSession(matched, "custom", byBook.all, { isWarmup: false });
+        launchQuizSession(allWithMeaning, "custom", byBook.all, { isWarmup: false });
       } catch {
         if (btn) { btn.disabled = false; btn.textContent = "导入失败，点击重试"; }
       }

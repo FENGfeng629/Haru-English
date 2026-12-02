@@ -37,9 +37,12 @@
     winBounds: { x: 0, y: 0, w: window.innerWidth || 1920, h: window.innerHeight || 1032 },
     hostWinBounds: { x: 0, y: 0, w: window.innerWidth || 1920, h: window.innerHeight || 1032 },
     ctxDeskPos: null,
-    chatMode: "chat", // chat | translate
+    chatMode: "chat", // chat | translate | scan
     chatHistory: [],
     pendingImage: null, // { dataUrl, name }
+    atlasBook: "blender",
+    atlasSection: "",
+    uiScan: { busy: false, lastResult: null, lastImage: "" },
     voiceCall: { active: false, muted: false, startedAt: 0, timerId: null, busy: false },
     activePanel: null, // chat | actions | quiz | null
     activeModal: null, // legacy unused on Pet window; Settings runs in dedicated SettingsWindow
@@ -420,7 +423,7 @@
       enableAbsenceReminder: true,
       uiTheme: "light",
       uiBorderColor: "blue",
-      hotkeys: { talk: "Alt+T", quiz: "Alt+Q", review: "Alt+R", togglePet: "Alt+H" },
+      hotkeys: { talk: "Alt+T", quiz: "Alt+Q", review: "Alt+R", scanUi: "Alt+S", togglePet: "Alt+H" },
       api: { providerPreset: "openai", baseUrl: "https://api.openai.com/v1", apiKey: "", model: "gpt-4o-mini", whisperModel: "whisper-1", ttsModel: "tts-1", temperature: 0.7 },
       voice: { ttsProvider: "edge", edgeVoice: "en-GB-SoniaNeural", openAiVoice: "nova", webSpeechVoice: "", speechRate: 1.0, speechPitch: 1.0, sttProvider: "auto" },
       cloudSync: { provider: "none", endpoint: "", username: "", tokenOrPassword: "", remoteFileName: "haru-english-pet-sync.json", gistId: "", autoSync: false, lastSyncAt: "" }
@@ -1277,15 +1280,19 @@
 
   function setChatMode(mode) {
     if (state.voiceCall?.active) exitVoiceCall();
-    state.chatMode = mode === "translate" ? "translate" : "chat";
+    state.chatMode = mode === "translate" ? "translate" : (mode === "scan" ? "scan" : "chat");
     document.querySelectorAll("[data-chat-mode]").forEach((b) => {
       b.classList.toggle("active", b.dataset.chatMode === state.chatMode);
     });
     const isTranslate = state.chatMode === "translate";
-    document.getElementById("chat-img-btn")?.classList.toggle("hidden", isTranslate);
-    if (isTranslate) clearPendingChatImage();
+    const isScan = state.chatMode === "scan";
+    document.getElementById("chat-img-btn")?.classList.toggle("hidden", isTranslate || isScan);
+    document.getElementById("ui-scan-stage")?.classList.toggle("hidden", !isScan);
+    document.getElementById("chat-messages")?.classList.toggle("hidden", isScan);
+    document.getElementById("chat-composer-wrap")?.classList.toggle("hidden", isScan);
+    if (isTranslate || isScan) clearPendingChatImage();
     const input = document.getElementById("chat-input");
-    if (input) {
+    if (input && !isScan) {
       input.placeholder = isTranslate
         ? "输入英文或中文，立即翻译并提取重点词..."
         : `用英语和 Haru 聊天 (${state.settings.englishLevel})，支持 Ctrl+V 粘贴图片...`;
@@ -1536,7 +1543,56 @@
     chatPanel?.addEventListener("drop", (e) => {
       e.preventDefault();
       const file = e.dataTransfer?.files?.[0];
-      if (file && file.type.startsWith("image/")) attachChatImageFile(file);
+      if (file && file.type.startsWith("image/")) {
+        if (state.chatMode === "scan") analyzeUiScreenshotFile(file);
+        else attachChatImageFile(file);
+      }
+    });
+
+    // Global Ctrl+V paste when UI Scan mode is active
+    document.addEventListener("paste", (e) => {
+      if (state.activePanel !== "chat" || state.chatMode !== "scan") return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const it of items) {
+        if (it.type && it.type.startsWith("image/")) {
+          const file = it.getAsFile();
+          if (file) {
+            e.preventDefault();
+            analyzeUiScreenshotFile(file);
+            return;
+          }
+        }
+      }
+    });
+
+    // Screenshot UI Scan triggers
+    document.getElementById("chat-scan-btn")?.addEventListener("click", () => {
+      setChatMode("scan");
+    });
+    const scanDropzone = document.getElementById("ui-scan-dropzone");
+    const scanFileInput = document.getElementById("scan-img-input");
+    document.getElementById("btn-scan-pick")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      scanFileInput?.click();
+    });
+    scanDropzone?.addEventListener("click", () => scanFileInput?.click());
+    scanDropzone?.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      scanDropzone.classList.add("drag-over");
+    });
+    scanDropzone?.addEventListener("dragleave", () => scanDropzone.classList.remove("drag-over"));
+    scanDropzone?.addEventListener("drop", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      scanDropzone.classList.remove("drag-over");
+      const file = e.dataTransfer?.files?.[0];
+      if (file && file.type.startsWith("image/")) analyzeUiScreenshotFile(file);
+    });
+    scanFileInput?.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (file) analyzeUiScreenshotFile(file);
+      e.target.value = "";
     });
 
     document.getElementById("chat-img-btn")?.addEventListener("click", () => {
@@ -2049,6 +2105,7 @@
           pos: e.pos || e.partOfSpeech || "",
           meaning: e.meaning.trim(),
           category: e.category || "",
+          uiSection: e.uiSection || "",
           uiLocation: e.uiLocation || "",
           shortcut: e.shortcut || "",
           example: e.example || "",
@@ -4282,19 +4339,381 @@
   }
 
   function switchWordsTab(tabName) {
-    const valid = ["weak", "knowledge", "stats"].includes(tabName) ? tabName : "weak";
+    const valid = ["weak", "atlas", "knowledge", "stats"].includes(tabName) ? tabName : "weak";
     document.querySelectorAll("[data-words-tab]").forEach((t) => {
       t.classList.toggle("active", t.dataset.wordsTab === valid);
     });
-    ["weak", "knowledge", "stats"].forEach((id) => {
+    ["weak", "atlas", "knowledge", "stats"].forEach((id) => {
       document.getElementById(`tab-${id}`)?.classList.toggle("hidden", id !== valid);
     });
     const contentEl = document.querySelector("#settings-modal .cv-content");
     if (contentEl) contentEl.scrollTop = 0;
     if (valid === "stats") renderStatsDashboard();
+    else if (valid === "atlas") renderSceneAtlas();
     else if (valid === "knowledge") renderKnowledgePacksList();
     else renderWeakWordsList();
     updateWordsSidebarSummary();
+  }
+
+  // ==================== SCENE ATLAS (按软件界面分区学按钮) ====================
+  function renderSceneAtlas() {
+    const pillsEl = document.getElementById("atlas-book-pills");
+    const secListEl = document.getElementById("atlas-section-list");
+    const titleEl = document.getElementById("atlas-detail-title");
+    const subEl = document.getElementById("atlas-detail-sub");
+    const quizBtn = document.getElementById("btn-atlas-quiz-section");
+    const itemsEl = document.getElementById("atlas-items-list");
+    if (!pillsEl || !secListEl || !itemsEl) return;
+
+    const { byBook } = buildAllEntriesIndex(true);
+    const preferredOrder = ["blender", "antigravity", "dev_compiler", "custom"];
+    const bookMeta = {
+      blender: "🎨 Blender 3D",
+      antigravity: "🤖 Antigravity",
+      dev_compiler: "💻 编程与编译",
+      custom: "📷 截图识界面"
+    };
+
+    const groupedByBook = {};
+    (byBook.all || []).forEach((entry) => {
+      if (!entry.uiSection) return;
+      const bKey = preferredOrder.includes(entry.bookId) ? entry.bookId : "custom";
+      if (!groupedByBook[bKey]) groupedByBook[bKey] = new Map();
+      if (!groupedByBook[bKey].has(entry.uiSection)) groupedByBook[bKey].set(entry.uiSection, []);
+      groupedByBook[bKey].get(entry.uiSection).push(entry);
+    });
+
+    const availableBooks = preferredOrder.filter((b) => groupedByBook[b] && groupedByBook[b].size > 0);
+    if (!availableBooks.length) {
+      pillsEl.innerHTML = "";
+      secListEl.innerHTML = "";
+      itemsEl.innerHTML = `<div class="empty-state">暂无带界面分区的软件词条，可使用「📷 截图识界面」导入或刷新内置词库。</div>`;
+      quizBtn?.classList.add("hidden");
+      return;
+    }
+
+    if (!availableBooks.includes(state.atlasBook)) state.atlasBook = availableBooks[0];
+    pillsEl.innerHTML = availableBooks.map((b) => {
+      const secCount = groupedByBook[b].size;
+      const active = b === state.atlasBook ? "active" : "";
+      return `<button type="button" class="atlas-book-pill ${active}" data-atlas-book="${b}">${escapeHtml(bookMeta[b] || b)} (${secCount}页)</button>`;
+    }).join("");
+    pillsEl.querySelectorAll("[data-atlas-book]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.atlasBook = btn.dataset.atlasBook;
+        state.atlasSection = "";
+        renderSceneAtlas();
+      });
+    });
+
+    const secMap = groupedByBook[state.atlasBook];
+    const secNames = Array.from(secMap.keys());
+    if (!secNames.includes(state.atlasSection)) state.atlasSection = secNames[0];
+
+    secListEl.innerHTML = secNames.map((secName) => {
+      const cnt = secMap.get(secName).length;
+      const active = secName === state.atlasSection ? "active" : "";
+      return `<button type="button" class="atlas-section-btn ${active}" data-atlas-sec="${escapeHtml(secName)}"><span>${escapeHtml(secName)}</span><span class="atlas-section-count">${cnt}</span></button>`;
+    }).join("");
+    secListEl.querySelectorAll("[data-atlas-sec]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.atlasSection = btn.dataset.atlasSec;
+        renderSceneAtlas();
+      });
+    });
+
+    const items = secMap.get(state.atlasSection) || [];
+    if (titleEl) titleEl.textContent = state.atlasSection;
+    if (subEl) subEl.textContent = `共 ${items.length} 个界面按钮 / 指令 · 按界面从上到下顺序排列`;
+    if (quizBtn) {
+      quizBtn.classList.toggle("hidden", items.length === 0);
+      quizBtn.onclick = () => {
+        if (IS_SETTINGS_VIEW) HostBridge.startQuizSection(state.atlasBook, state.atlasSection);
+        else startSectionQuiz(state.atlasBook, state.atlasSection);
+      };
+    }
+
+    itemsEl.innerHTML = items.map((item) => `
+      <div class="atlas-item-row">
+        <div class="atlas-item-main">
+          <div class="atlas-item-head">
+            <span class="atlas-item-word">${escapeHtml(item.word)}</span>
+            ${item.shortcut ? `<kbd class="atlas-item-kbd">${escapeHtml(item.shortcut)}</kbd>` : ""}
+          </div>
+          <div class="atlas-item-meaning">${escapeHtml(item.meaning)}</div>
+          ${item.uiLocation ? `<div class="atlas-item-loc">📍 ${escapeHtml(item.uiLocation)}</div>` : ""}
+        </div>
+        <button type="button" class="atlas-item-speak" data-speak="${escapeHtml(item.word)}" title="朗读发音">🔊</button>
+      </div>
+    `).join("");
+
+    itemsEl.querySelectorAll("[data-speak]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        VoiceEngine.speak(btn.dataset.speak, state.settings.voice);
+      });
+    });
+  }
+
+  function startSectionQuiz(bookId, uiSection) {
+    if (!uiSection) return;
+    const { byBook } = buildAllEntriesIndex(true);
+    const items = (byBook.all || []).filter((e) => {
+      if (e.uiSection !== uiSection) return false;
+      if (!bookId || bookId === "custom") return true;
+      return e.bookId === bookId;
+    });
+    if (!items.length) {
+      showBubble(`No items found for ${uiSection}.`, `未找到「${uiSection}」的按钮词条。`, { badge: "Quiz" });
+      return;
+    }
+    const quizItems = items.slice(0, 15);
+    launchQuizSession(quizItems, bookId || "all", byBook.all, { isWarmup: false });
+  }
+
+  // ==================== UI SCREENSHOT SCANNER (📷 截图识界面) ====================
+  function compressImageFileToDataUrl(file, maxDim = 1440, quality = 0.88) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("读取图片失败"));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("图片解码失败"));
+        img.onload = () => {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            const scale = maxDim / Math.max(w, h);
+            w = Math.round(w * scale);
+            h = Math.round(h * scale);
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL("image/jpeg", quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function resetUiScanStage() {
+    state.uiScan.busy = false;
+    document.getElementById("ui-scan-dropzone")?.classList.remove("hidden");
+    document.getElementById("ui-scan-loading")?.classList.add("hidden");
+    const resEl = document.getElementById("ui-scan-result");
+    if (resEl) {
+      resEl.classList.add("hidden");
+      resEl.innerHTML = "";
+    }
+  }
+
+  async function analyzeUiScreenshotFile(file) {
+    if (!file || !file.type.startsWith("image/") || state.uiScan.busy) return;
+    state.uiScan.busy = true;
+    const dropzone = document.getElementById("ui-scan-dropzone");
+    const loadingEl = document.getElementById("ui-scan-loading");
+    const previewEl = document.getElementById("ui-scan-preview-img");
+    const resEl = document.getElementById("ui-scan-result");
+
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 1440, 0.88);
+      state.uiScan.lastImage = dataUrl;
+      dropzone?.classList.add("hidden");
+      resEl?.classList.add("hidden");
+      if (previewEl) previewEl.src = dataUrl;
+      loadingEl?.classList.remove("hidden");
+
+      const res = await HostBridge.rpc("aiAnalyzeUiScreenshot", { imageDataUrl: dataUrl });
+      loadingEl?.classList.add("hidden");
+      state.uiScan.busy = false;
+
+      if (!res || !res.ok) {
+        if (resEl) {
+          resEl.classList.remove("hidden");
+          if (res?.needApiConfig) {
+            resEl.innerHTML = `
+              <div class="scan-need-api-card">
+                <div class="scan-need-api-title">📷 需要配置支持识图的 AI 模型接口</div>
+                <div class="scan-need-api-desc">截图识界面功能将调用你已配置的多模态接口（如 GPT-4o-mini / Gemini / OpenAI 兼容视觉模型）来逐项提取软件按钮与快捷键。</div>
+                <div class="scan-footer-bar" style="width:100%">
+                  <button type="button" id="btn-scan-goto-api" class="primary-btn">前往配置 AI 模型接口</button>
+                  <button type="button" id="btn-scan-retry-pick" class="secondary-btn">返回</button>
+                </div>
+              </div>
+            `;
+            document.getElementById("btn-scan-goto-api")?.addEventListener("click", () => HostBridge.openSettings("api", null));
+            document.getElementById("btn-scan-retry-pick")?.addEventListener("click", resetUiScanStage);
+          } else {
+            resEl.innerHTML = `
+              <div class="scan-need-api-card">
+                <div class="scan-need-api-title">识别未成功</div>
+                <div class="scan-need-api-desc">${escapeHtml(res?.error || "请确认当前模型支持图片输入（Vision），或稍后再试。")}</div>
+                <div class="scan-footer-bar" style="width:100%">
+                  <button type="button" id="btn-scan-retry-pick" class="primary-btn">重新选图 / 粘贴截图</button>
+                </div>
+              </div>
+            `;
+            document.getElementById("btn-scan-retry-pick")?.addEventListener("click", resetUiScanStage);
+          }
+        }
+        return;
+      }
+
+      state.uiScan.lastResult = res.data;
+      renderUiScanResult(res.data);
+    } catch (err) {
+      loadingEl?.classList.add("hidden");
+      state.uiScan.busy = false;
+      if (resEl) {
+        resEl.classList.remove("hidden");
+        resEl.innerHTML = `
+          <div class="scan-need-api-card">
+            <div class="scan-need-api-title">图片处理失败</div>
+            <div class="scan-need-api-desc">${escapeHtml(err?.message || String(err))}</div>
+            <button type="button" id="btn-scan-retry-pick" class="primary-btn">重新选图</button>
+          </div>
+        `;
+        document.getElementById("btn-scan-retry-pick")?.addEventListener("click", resetUiScanStage);
+      }
+    }
+  }
+
+  function renderUiScanResult(data) {
+    const resEl = document.getElementById("ui-scan-result");
+    if (!resEl || !data) return;
+    const software = data.software || "桌面软件";
+    const screenTitle = data.screenTitle || `${software} · 截图界面`;
+    const sections = Array.isArray(data.sections) ? data.sections : [];
+    const flatItems = [];
+    sections.forEach((sec) => {
+      const secName = sec.sectionName || "主要按钮";
+      (sec.items || []).forEach((it) => {
+        if (!it || !it.word || !it.meaning) return;
+        flatItems.push({
+          word: String(it.word).trim(),
+          shortcut: String(it.shortcut || "").trim(),
+          meaning: String(it.meaning).trim(),
+          category: secName,
+          uiSection: screenTitle,
+          uiLocation: `${software} · ${secName}`,
+          bookId: "custom",
+          level: "UI"
+        });
+      });
+    });
+
+    resEl.classList.remove("hidden");
+    let itemIdx = 0;
+    const sectionsHtml = sections.map((sec) => {
+      const rows = (sec.items || []).filter((it) => it && it.word && it.meaning).map((it) => {
+        const idx = itemIdx++;
+        return `
+          <div class="scan-item-row">
+            <div class="scan-item-left">
+              <div class="scan-item-top">
+                <span class="scan-item-word">${escapeHtml(it.word)}</span>
+                ${it.shortcut ? `<kbd class="atlas-item-kbd">${escapeHtml(it.shortcut)}</kbd>` : ""}
+              </div>
+              <div class="scan-item-meaning">${escapeHtml(it.meaning)}</div>
+            </div>
+            <div class="scan-item-btns">
+              <button type="button" class="scan-mini-btn" data-scan-speak="${escapeHtml(it.word)}" title="发音">🔊</button>
+              <button type="button" class="scan-mini-btn" data-scan-add="${idx}">+ 收入词库</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+      if (!rows) return "";
+      return `
+        <div class="scan-section-card">
+          <div class="scan-section-title">${escapeHtml(sec.sectionName || "界面区域")}</div>
+          ${rows}
+        </div>
+      `;
+    }).join("");
+
+    resEl.innerHTML = `
+      <div class="scan-header-card">
+        <div>
+          <div class="scan-header-title">🖥️ ${escapeHtml(screenTitle)}</div>
+          <div class="scan-header-sub">识别到 ${flatItems.length} 个英文按钮 · 点击 🔊 跟读或一键导入抽查</div>
+        </div>
+        <button type="button" id="btn-scan-again" class="scan-mini-btn">重新识图</button>
+      </div>
+      ${sectionsHtml || `<div class="empty-state">未提取到明显的英文按钮，请换一张更清晰的软件界面截图。</div>`}
+      ${flatItems.length > 0 ? `
+        <div class="scan-footer-bar">
+          <button type="button" id="btn-scan-import-quiz" class="primary-btn">全部导入词库并开始抽查 (${flatItems.length})</button>
+        </div>
+      ` : ""}
+    `;
+
+    document.getElementById("btn-scan-again")?.addEventListener("click", resetUiScanStage);
+    resEl.querySelectorAll("[data-scan-speak]").forEach((btn) => {
+      btn.addEventListener("click", () => VoiceEngine.speak(btn.dataset.scanSpeak, state.settings.voice));
+    });
+    resEl.querySelectorAll("[data-scan-add]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const item = flatItems[Number(btn.dataset.scanAdd)];
+        if (!item) return;
+        addOrUpdateWeakWord({ ...item, source: "ui_scan" });
+        await saveWeakWords();
+        btn.textContent = "已收入 ✓";
+        btn.classList.add("saved");
+        btn.disabled = true;
+      });
+    });
+
+    document.getElementById("btn-scan-import-quiz")?.addEventListener("click", async () => {
+      const btn = document.getElementById("btn-scan-import-quiz");
+      if (btn) { btn.disabled = true; btn.textContent = "正在导入词库..."; }
+      try {
+        const packId = "ui_scan_pack";
+        const existingPack = (state.knowledgePacks || []).find((p) => p.id === packId);
+        const existingEntries = existingPack ? [...(existingPack.entries || [])] : [];
+        const existingKeys = new Set(existingEntries.map((e) => `${(e.word || "").toLowerCase()}::${e.uiSection || ""}`));
+        flatItems.forEach((it) => {
+          const k = `${it.word.toLowerCase()}::${it.uiSection}`;
+          if (!existingKeys.has(k)) {
+            existingEntries.push({
+              id: `scan_${Math.random().toString(36).slice(2, 9)}`,
+              bookId: "custom",
+              word: it.word,
+              meaning: it.meaning,
+              shortcut: it.shortcut,
+              category: it.category,
+              uiSection: it.uiSection,
+              uiLocation: it.uiLocation,
+              level: "UI"
+            });
+            existingKeys.add(k);
+          }
+        });
+        const packToSave = {
+          id: packId,
+          bookId: "custom",
+          name: "📷 截图识界面词库",
+          description: "由「截图识界面」自动提取并归档的软件界面按钮，可在场景图鉴中按界面复习。",
+          level: "UI",
+          enabled: true,
+          isBuiltIn: false,
+          entries: existingEntries
+        };
+        const saveRes = await HostBridge.rpc("saveKnowledgePack", packToSave);
+        if (saveRes?.knowledgePacks) state.knowledgePacks = saveRes.knowledgePacks;
+        else {
+          const idx = state.knowledgePacks.findIndex((p) => p.id === packId);
+          if (idx >= 0) state.knowledgePacks[idx] = packToSave;
+          else state.knowledgePacks.push(packToSave);
+        }
+        const { byBook } = buildAllEntriesIndex(true);
+        launchQuizSession(flatItems, "custom", byBook.all, { isWarmup: false });
+      } catch (err) {
+        if (btn) { btn.disabled = false; btn.textContent = `导入失败，点击重试`; }
+      }
+    });
   }
 
   function addOrUpdateWeakWord(entry) {
@@ -5535,14 +5954,16 @@
   }
 
   function populateHotkeysUI() {
-    const hk = state.settings?.hotkeys || { talk: "Alt+T", quiz: "Alt+Q", review: "Alt+R", togglePet: "Alt+H" };
+    const hk = state.settings?.hotkeys || { talk: "Alt+T", quiz: "Alt+Q", review: "Alt+R", scanUi: "Alt+S", togglePet: "Alt+H" };
     const t = document.getElementById("hk-talk");
     const q = document.getElementById("hk-quiz");
     const r = document.getElementById("hk-review");
+    const s = document.getElementById("hk-scan");
     const p = document.getElementById("hk-toggle");
     if (t) t.textContent = formatHotkeyDisplay(hk.talk);
     if (q) q.textContent = formatHotkeyDisplay(hk.quiz);
     if (r) r.textContent = formatHotkeyDisplay(hk.review || "Alt+R");
+    if (s) s.textContent = formatHotkeyDisplay(hk.scanUi || "Alt+S");
     if (p) p.textContent = formatHotkeyDisplay(hk.togglePet);
   }
 
@@ -5844,6 +6265,16 @@
     markUserInteraction();
     switch (cmd) {
       case "openChat": toggleFloatingPanel("chat", true); break;
+      case "openUiScan":
+        if (state.activeModal) closeModals(true);
+        toggleFloatingPanel("chat", true);
+        setChatMode("scan");
+        break;
+      case "startQuizSection":
+        if (value && typeof value === "object") {
+          startSectionQuiz(value.bookId, value.uiSection);
+        }
+        break;
       case "openTalk":
         if (state.activeModal) closeModals(true);
         setChatMode("chat");

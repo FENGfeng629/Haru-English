@@ -350,6 +350,15 @@ public partial class SettingsWindow : Window
                     return;
                 }
 
+                case "startQuizSection":
+                {
+                    var bookId = root["bookId"]?.ToString() ?? "blender";
+                    var uiSection = root["uiSection"]?.ToString() ?? "";
+                    HideWindow();
+                    _owner.StartQuizSectionFromSettings(bookId, uiSection);
+                    return;
+                }
+
                 case "cancelTts":
                     _owner.CancelTtsFromSettings();
                     return;

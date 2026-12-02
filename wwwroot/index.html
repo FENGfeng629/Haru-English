@@ -138,6 +138,10 @@
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
               <span>Translate</span>
             </button>
+            <button class="mode-btn" data-chat-mode="scan" title="截图识别软件界面英文按钮与功能 (Alt+S)">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
+              <span>识界面</span>
+            </button>
           </div>
           <div class="header-right-tools">
             <span id="chat-level-pill" class="level-pill" title="当前英语水平">B1</span>
@@ -152,6 +156,30 @@
         </div>
 
         <div id="chat-messages" class="chat-messages"></div>
+
+        <!-- Screenshot UI Button Scanner Stage (📷 截图识界面) -->
+        <div id="ui-scan-stage" class="ui-scan-stage hidden">
+          <div id="ui-scan-dropzone" class="ui-scan-dropzone" tabindex="0">
+            <div class="ui-scan-icon">📷</div>
+            <div class="ui-scan-title">截图识别软件界面按钮</div>
+            <div class="ui-scan-sub">按 <strong>Ctrl+V</strong> 粘贴剪贴板截图、拖放图片到此处，或点击下方选图</div>
+            <div class="ui-scan-btn-row">
+              <button type="button" id="btn-scan-pick" class="primary-btn">选择界面截图</button>
+              <input id="scan-img-input" type="file" accept="image/*" hidden />
+            </div>
+            <div class="ui-scan-tip">快捷键 <kbd>Alt + S</kbd> 随时唤起 · 自动按界面区块生成英汉按钮对照表</div>
+          </div>
+
+          <div id="ui-scan-loading" class="ui-scan-loading hidden">
+            <img id="ui-scan-preview-img" class="ui-scan-preview-img" src="" alt="待识别截图" />
+            <div class="ui-scan-spinner-row">
+              <span class="ui-scan-dot"></span>
+              <span>正在调用多模态模型识别界面按钮与功能...</span>
+            </div>
+          </div>
+
+          <div id="ui-scan-result" class="ui-scan-result hidden"></div>
+        </div>
 
         <!-- Full-Panel AI Voice Call Stage (语音电话模式) -->
         <div id="voice-call-stage" class="voice-call-stage hidden">
@@ -210,6 +238,7 @@
                 <button type="button" id="chat-img-btn" class="composer-tool-btn" title="上传图片（也支持 Ctrl+V 粘贴截图）">
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
                 </button>
+                <button type="button" id="chat-scan-btn" class="composer-scan-btn" title="截图识界面按钮 (Alt+S)">📷 识界面</button>
                 <input id="chat-img-input" type="file" accept="image/*" hidden />
               </div>
               <div class="composer-right-tools">
@@ -516,6 +545,10 @@
                     <button type="button" id="hk-review" class="hotkey-cap" data-hotkey-key="review" title="点击后按下组合键修改">Alt + R</button>
                   </div>
                   <div class="bento-hotkey-row">
+                    <span class="bento-row-title">截图识界面按钮（Scan UI）</span>
+                    <button type="button" id="hk-scan" class="hotkey-cap" data-hotkey-key="scanUi" title="点击后按下组合键修改">Alt + S</button>
+                  </div>
+                  <div class="bento-hotkey-row">
                     <span class="bento-row-title">显示 / 隐藏桌宠</span>
                     <button type="button" id="hk-toggle" class="hotkey-cap" data-hotkey-key="togglePet" title="点击后按下组合键修改">Alt + H</button>
                   </div>
@@ -678,8 +711,9 @@
                 <button type="button" class="seg-pill" data-vocab-book="antigravity" role="tab">Antigravity</button>
                 <button type="button" class="seg-pill" data-vocab-book="dev_compiler" role="tab">编程与编译</button>
               </div>
-              <div class="seg-pills seg-3 words-view-switch" role="tablist" aria-label="视图切换">
+              <div class="seg-pills seg-4 words-view-switch" role="tablist" aria-label="视图切换">
                 <button type="button" class="seg-pill active" data-words-tab="weak" role="tab">词表</button>
+                <button type="button" class="seg-pill" data-words-tab="atlas" role="tab">场景图鉴</button>
                 <button type="button" class="seg-pill" data-words-tab="knowledge" role="tab">词库包</button>
                 <button type="button" class="seg-pill" data-words-tab="stats" role="tab">统计</button>
               </div>
@@ -757,7 +791,28 @@
               </div>
             </div>
 
-            <!-- View 2: Knowledge Packs Manager -->
+            <!-- View 2: Scene Atlas (按软件界面分区学按钮) -->
+            <div id="tab-atlas" class="words-pane hidden">
+              <div class="bento-card atlas-top-bar">
+                <div class="atlas-book-pills" id="atlas-book-pills"></div>
+                <div class="atlas-top-hint">按软件界面分区，从上到下一次性吃透一整页英文按钮与快捷键</div>
+              </div>
+              <div class="atlas-layout">
+                <div class="atlas-sidebar" id="atlas-section-list"></div>
+                <div class="atlas-detail bento-card" id="atlas-detail-pane">
+                  <div class="atlas-detail-head">
+                    <div>
+                      <div id="atlas-detail-title" class="atlas-detail-title">请选择一个软件界面分区</div>
+                      <div id="atlas-detail-sub" class="atlas-detail-sub">左侧切换软件与界面面板，支持一键专项抽查</div>
+                    </div>
+                    <button type="button" id="btn-atlas-quiz-section" class="s-btn-primary hidden">🎯 专项测验这一页</button>
+                  </div>
+                  <div id="atlas-items-list" class="atlas-items-list"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- View 3: Knowledge Packs Manager -->
             <div id="tab-knowledge" class="words-pane hidden">
               <div class="bento-card words-toolbar-card">
                 <div class="toolbar-row compact-toolbar">

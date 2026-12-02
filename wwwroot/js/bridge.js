@@ -252,6 +252,10 @@ window.HostBridge = (() => {
     post({ type: "startQuizBook", bookId: String(bookId || "all") });
   }
 
+  function startQuizSection(bookId, uiSection) {
+    post({ type: "startQuizSection", bookId: String(bookId || "blender"), uiSection: String(uiSection || "") });
+  }
+
   // Auto-sync hit rects smoothly whenever UI changes (Pet window only; SettingsWindow is a dedicated solid window)
   if (!isSettingsView) {
     setInterval(reportHitRects, 150);
@@ -291,6 +295,7 @@ window.HostBridge = (() => {
     petAction,
     startWeakQuiz,
     startQuizBook,
+    startQuizSection,
     onTrayCommand(fn) { trayListeners.push(fn); },
     onGlobalCursor(fn) { cursorListeners.push(fn); },
     onDragStarted(fn) { dragStartedListeners.push(fn); },

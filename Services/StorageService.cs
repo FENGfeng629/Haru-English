@@ -6,7 +6,7 @@ namespace HaruEnglishPet.Services;
 
 public class StorageService
 {
-    public const int CurrentVocabVersion = 7;
+    public const int CurrentVocabVersion = 8;
 
     public static readonly JsonSerializerOptions JsonOptions = new()
     {

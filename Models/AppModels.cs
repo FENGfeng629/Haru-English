@@ -53,6 +53,7 @@ public class HotkeyConfig
     public string Talk { get; set; } = "Alt+T";
     public string Quiz { get; set; } = "Alt+Q";
     public string Review { get; set; } = "Alt+R";
+    public string ScanUi { get; set; } = "Alt+S";
     public string TogglePet { get; set; } = "Alt+H";
 }
 
@@ -103,6 +104,7 @@ public class WeakWord
     public string Pos { get; set; } = "";
     public string Meaning { get; set; } = "";
     public string Category { get; set; } = "";
+    public string UiSection { get; set; } = "";
     public string UiLocation { get; set; } = "";
     public string Shortcut { get; set; } = "";
     public string Example { get; set; } = "";
@@ -143,6 +145,7 @@ public class KnowledgeEntry
     public string PartOfSpeech { get; set; } = "";
     public string Meaning { get; set; } = "";
     public string Category { get; set; } = "";
+    public string UiSection { get; set; } = "";
     public string UiLocation { get; set; } = "";
     public string Shortcut { get; set; } = "";
     public string Example { get; set; } = "";

@@ -271,6 +271,100 @@ ALWAYS return ONLY strict JSON (no markdown fences):
         }
     }
 
+    public async Task<JsonObject> AnalyzeUiScreenshotAsync(ApiConfig api, string imageDataUrl, string? userHint = null)
+    {
+        if (string.IsNullOrWhiteSpace(api.ApiKey) && !IsLocalEndpoint(api.BaseUrl))
+        {
+            return new JsonObject
+            {
+                ["ok"] = false,
+                ["needApiConfig"] = true,
+                ["error"] = "尚未配置支持视觉识别的 AI 模型 API Key（如 GPT-4o-mini / Gemini）。请先前往「设置 → AI 模型接口」配置后再使用截图识界面功能。"
+            };
+        }
+
+        if (string.IsNullOrWhiteSpace(imageDataUrl))
+        {
+            return new JsonObject { ["ok"] = false, ["error"] = "请先粘贴、拖拽或选择一张软件界面截图。" };
+        }
+
+        try
+        {
+            var sysPrompt =
+                "You are an expert desktop software UI tutor for Chinese users learning English software interfaces (e.g. Blender, VS Code, Antigravity, Photoshop, Unity, Unreal, etc.).\n" +
+                "Analyze the provided software screenshot and return ONLY valid JSON (no markdown fences, no extra prose) in this exact schema:\n" +
+                "{\n" +
+                "  \"software\": \"Software name (e.g. Blender 3D / Antigravity / VS Code)\",\n" +
+                "  \"screenTitle\": \"Emoji + concise interface title in Chinese & English (e.g. ⚙️ 设置界面 · General)\",\n" +
+                "  \"sections\": [\n" +
+                "    {\n" +
+                "      \"sectionName\": \"Section name from top-to-bottom, left-to-right (e.g. General · 常规设置)\",\n" +
+                "      \"items\": [\n" +
+                "        { \"word\": \"Exact English button/option label\", \"shortcut\": \"Hotkey if visible or well-known else empty string\", \"meaning\": \"Clear, plain Chinese explanation of what this button/option does\" }\n" +
+                "      ]\n" +
+                "    }\n" +
+                "  ]\n" +
+                "}\n" +
+                "Rules:\n" +
+                "1. List buttons/options strictly in visual order from top-to-bottom, left-to-right.\n" +
+                "2. Focus on real clickable English buttons, toggles, tabs, menus, and settings labels (up to 25 most useful items).\n" +
+                "3. Keep each Chinese meaning concise and practical (10-32 Chinese chars).";
+
+            var userText = string.IsNullOrWhiteSpace(userHint)
+                ? "请识别这张软件截图是什么软件的什么界面，按界面区块从上到下、从左到右列出所有重要英文按钮/选项名称及通俗中文功能说明，严格按 JSON 返回。"
+                : $"补充说明：{userHint}\n请识别这张软件截图的界面按钮与功能，严格按 JSON 返回。";
+
+            var contentArr = new JsonArray
+            {
+                new JsonObject { ["type"] = "text", ["text"] = userText },
+                new JsonObject
+                {
+                    ["type"] = "image_url",
+                    ["image_url"] = new JsonObject { ["url"] = imageDataUrl }
+                }
+            };
+
+            var payload = new JsonObject
+            {
+                ["model"] = string.IsNullOrWhiteSpace(api.Model) ? "gpt-4o-mini" : api.Model,
+                ["temperature"] = 0.2,
+                ["max_tokens"] = 1800,
+                ["messages"] = new JsonArray
+                {
+                    new JsonObject { ["role"] = "system", ["content"] = sysPrompt },
+                    new JsonObject { ["role"] = "user", ["content"] = contentArr }
+                }
+            };
+
+            var raw = await PostJsonAsync(CombineUrl(api.BaseUrl, "/chat/completions"), api.ApiKey, payload);
+            var text = ExtractAssistantText(raw).Trim();
+            var parsed = TryParseJsonObject(text);
+            if (parsed == null)
+            {
+                return new JsonObject
+                {
+                    ["ok"] = false,
+                    ["error"] = "模型返回格式解析失败，请确认当前配置的模型支持视觉识别（如 gpt-4o-mini / gemini-2.5-flash）。",
+                    ["raw"] = Truncate(text, 300)
+                };
+            }
+
+            return new JsonObject
+            {
+                ["ok"] = true,
+                ["data"] = parsed
+            };
+        }
+        catch (Exception ex)
+        {
+            return new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = $"识别失败：{ex.Message}（请确认当前模型支持图片/视觉输入）"
+            };
+        }
+    }
+
     public async Task<JsonObject> TestConnectionAsync(ApiConfig api)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();

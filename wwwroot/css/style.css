@@ -1354,6 +1354,43 @@ body[data-theme="dark"] #settings-modal.cv-settings {
   flex-direction: column;
   padding: 14px 12px 12px;
   gap: 12px;
+  transition: width 160ms cubic-bezier(0.22, 1, 0.36, 1), padding 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+}
+
+.cv-sidebar-toggle {
+  -webkit-app-region: no-drag;
+  margin-right: 2px;
+  outline: none;
+}
+
+.cv-settings.sidebar-collapsed .cv-sidebar {
+  width: 62px;
+  padding: 14px 9px 12px;
+  align-items: center;
+}
+
+.cv-settings.sidebar-collapsed .cv-brand {
+  justify-content: center;
+  padding: 4px 0 8px;
+}
+
+.cv-settings.sidebar-collapsed .cv-brand-text,
+.cv-settings.sidebar-collapsed .cv-nav-item span,
+.cv-settings.sidebar-collapsed .cv-status-card {
+  display: none;
+}
+
+.cv-settings.sidebar-collapsed .cv-nav {
+  width: 100%;
+  align-items: center;
+}
+
+.cv-settings.sidebar-collapsed .cv-nav-item {
+  width: 42px;
+  height: 40px;
+  padding: 0;
+  justify-content: center;
 }
 
 .cv-brand {

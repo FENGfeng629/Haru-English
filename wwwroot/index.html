@@ -335,27 +335,27 @@
         </div>
 
         <nav class="cv-nav" role="tablist" aria-label="设置导航">
-          <button type="button" class="cv-nav-item active" data-set-tab="overview" data-page-title="总览与外观" role="tab">
+          <button type="button" class="cv-nav-item active" data-set-tab="overview" data-page-title="总览与外观" title="总览与外观" role="tab">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/></svg>
             <span>总览与外观</span>
           </button>
-          <button type="button" class="cv-nav-item" data-set-tab="learning" data-page-title="英语学习" role="tab">
+          <button type="button" class="cv-nav-item" data-set-tab="learning" data-page-title="英语学习" title="英语学习" role="tab">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg>
             <span>英语学习</span>
           </button>
-          <button type="button" class="cv-nav-item" data-set-tab="words" data-page-title="词库中心" role="tab">
+          <button type="button" class="cv-nav-item" data-set-tab="words" data-page-title="词库中心" title="词库中心" role="tab">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
             <span>词库中心</span>
           </button>
-          <button type="button" class="cv-nav-item" data-set-tab="api" data-page-title="AI 模型接口" role="tab">
+          <button type="button" class="cv-nav-item" data-set-tab="api" data-page-title="AI 模型接口" title="AI 模型接口" role="tab">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>
             <span>AI 模型接口</span>
           </button>
-          <button type="button" class="cv-nav-item" data-set-tab="voice" data-page-title="语音与听力" role="tab">
+          <button type="button" class="cv-nav-item" data-set-tab="voice" data-page-title="语音与听力" title="语音与听力" role="tab">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>
             <span>语音与听力</span>
           </button>
-          <button type="button" class="cv-nav-item" data-set-tab="data" data-page-title="数据与设置" role="tab">
+          <button type="button" class="cv-nav-item" data-set-tab="data" data-page-title="数据与设置" title="数据与设置" role="tab">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
             <span>数据与设置</span>
           </button>
@@ -386,6 +386,18 @@
         <!-- Integrated Topbar (Draggable Header + Page Title + Quick Actions + Window Controls) -->
         <header class="cv-topbar" id="cv-drag-topbar">
           <div class="cv-topbar-left">
+            <button type="button" id="btn-toggle-sidebar" class="cv-icon-btn cv-sidebar-toggle" title="收起侧栏" aria-label="收起或展开侧栏">
+              <svg id="icon-sidebar-collapse" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="18" x="3" y="3" rx="2"/>
+                <path d="M9 3v18"/>
+                <path d="m15 9-3 3 3 3"/>
+              </svg>
+              <svg id="icon-sidebar-expand" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="18" x="3" y="3" rx="2"/>
+                <path d="M9 3v18"/>
+                <path d="m14 9 3 3-3 3"/>
+              </svg>
+            </button>
             <h2 id="cv-page-title" class="cv-page-title">总览与外观</h2>
             <span id="cv-autosave-badge" class="cv-autosave-badge">已自动保存</span>
           </div>

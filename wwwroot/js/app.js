@@ -5909,6 +5909,28 @@
       }
     });
 
+    // Collapsible Settings Sidebar (persisted in localStorage)
+    const applySidebarCollapsed = (collapsed) => {
+      const modal = document.getElementById("settings-modal");
+      const btn = document.getElementById("btn-toggle-sidebar");
+      const iconCol = document.getElementById("icon-sidebar-collapse");
+      const iconExp = document.getElementById("icon-sidebar-expand");
+      modal?.classList.toggle("sidebar-collapsed", collapsed);
+      iconCol?.classList.toggle("hidden", collapsed);
+      iconExp?.classList.toggle("hidden", !collapsed);
+      if (btn) btn.title = collapsed ? "展开侧栏" : "收起侧栏";
+    };
+    try {
+      applySidebarCollapsed(localStorage.getItem("harumate_sidebar_collapsed") === "1");
+    } catch {}
+    document.getElementById("btn-toggle-sidebar")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const modal = document.getElementById("settings-modal");
+      const next = !modal?.classList.contains("sidebar-collapsed");
+      applySidebarCollapsed(next);
+      try { localStorage.setItem("harumate_sidebar_collapsed", next ? "1" : "0"); } catch {}
+    });
+
     document.getElementById("btn-quick-theme")?.addEventListener("click", () => {
       const curResolved = resolveEffectiveTheme(state.settings.uiTheme);
       state.settings.uiTheme = curResolved === "dark" ? "light" : "dark";

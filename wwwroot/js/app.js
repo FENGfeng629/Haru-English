@@ -4592,37 +4592,27 @@
       if (!res || !res.ok) {
         if (resEl) {
           resEl.classList.remove("hidden");
-          if (res?.needApiConfig) {
-            resEl.innerHTML = `
-              <div class="scan-need-api-card">
-                <div class="scan-need-api-title">📷 需要配置支持识图的 AI 模型接口</div>
-                <div class="scan-need-api-desc">截图识界面功能将调用你已配置的多模态接口（如 GPT-4o-mini / Gemini / OpenAI 兼容视觉模型）来逐项提取软件按钮与快捷键。</div>
-                <div class="scan-footer-bar" style="width:100%">
-                  <button type="button" id="btn-scan-goto-api" class="primary-btn">前往配置 AI 模型接口</button>
-                  <button type="button" id="btn-scan-retry-pick" class="secondary-btn">返回</button>
-                </div>
+          resEl.innerHTML = `
+            <div class="scan-need-api-card">
+              <div class="scan-need-api-title">暂未识别到有效文字</div>
+              <div class="scan-need-api-desc">${escapeHtml(res?.error || "请确保截图清晰，或按 Win + Shift + S 重新框选软件界面后粘贴。")}</div>
+              <div class="scan-footer-bar" style="width:100%">
+                <button type="button" id="btn-scan-retry-pick" class="primary-btn">重新粘贴截图</button>
               </div>
-            `;
-            document.getElementById("btn-scan-goto-api")?.addEventListener("click", () => HostBridge.openSettings("api", null));
-            document.getElementById("btn-scan-retry-pick")?.addEventListener("click", resetUiScanStage);
-          } else {
-            resEl.innerHTML = `
-              <div class="scan-need-api-card">
-                <div class="scan-need-api-title">识别未成功</div>
-                <div class="scan-need-api-desc">${escapeHtml(res?.error || "请确认当前模型支持图片输入（Vision），或稍后再试。")}</div>
-                <div class="scan-footer-bar" style="width:100%">
-                  <button type="button" id="btn-scan-retry-pick" class="primary-btn">重新选图 / 粘贴截图</button>
-                </div>
-              </div>
-            `;
-            document.getElementById("btn-scan-retry-pick")?.addEventListener("click", resetUiScanStage);
-          }
+            </div>
+          `;
+          document.getElementById("btn-scan-retry-pick")?.addEventListener("click", resetUiScanStage);
         }
         return;
       }
 
-      state.uiScan.lastResult = res.data;
-      renderUiScanResult(res.data);
+      if (res.engine === "local_ocr") {
+        state.uiScan.lastResult = res;
+        renderLocalOcrScanResult(res);
+      } else {
+        state.uiScan.lastResult = res.data;
+        renderUiScanResult(res.data);
+      }
     } catch (err) {
       loadingEl?.classList.add("hidden");
       state.uiScan.busy = false;
@@ -4632,12 +4622,312 @@
           <div class="scan-need-api-card">
             <div class="scan-need-api-title">图片处理失败</div>
             <div class="scan-need-api-desc">${escapeHtml(err?.message || String(err))}</div>
-            <button type="button" id="btn-scan-retry-pick" class="primary-btn">重新选图</button>
+            <button type="button" id="btn-scan-retry-pick" class="primary-btn">重新粘贴截图</button>
           </div>
         `;
         document.getElementById("btn-scan-retry-pick")?.addEventListener("click", resetUiScanStage);
       }
     }
+  }
+
+  // Built-in offline fallback dictionary for common desktop software UI labels
+  const COMMON_UI_DICT = {
+    "file": "文件菜单", "edit": "编辑菜单", "view": "视图 / 界面显示", "selection": "选择菜单",
+    "go": "转到 / 导航", "run": "运行", "terminal": "终端 / 命令行", "window": "窗口菜单",
+    "help": "帮助菜单", "tools": "工具菜单", "insert": "插入", "format": "格式",
+    "settings": "设置", "preferences": "首选项 / 偏好设置", "general": "常规设置", "appearance": "外观主题",
+    "theme": "主题", "language": "语言", "account": "账号", "profile": "配置文件 / 个人资料",
+    "extensions": "扩展 / 插件", "plugins": "插件", "marketplace": "插件市场", "workspace": "工作区",
+    "explorer": "资源管理器 / 文件树", "search": "搜索", "find": "查找", "replace": "替换",
+    "source control": "源代码管理 (Git)", "debug": "调试", "build": "构建 / 编译", "compile": "编译",
+    "deploy": "部署", "publish": "发布", "export": "导出", "import": "导入",
+    "open": "打开", "open file": "打开文件", "open folder": "打开文件夹", "new": "新建",
+    "new file": "新建文件", "new folder": "新建文件夹", "new window": "新建窗口", "close": "关闭",
+    "save": "保存", "save as": "另存为", "save all": "全部保存", "auto save": "自动保存",
+    "undo": "撤销", "redo": "重做", "cut": "剪切", "copy": "复制", "paste": "粘贴",
+    "delete": "删除", "remove": "移除", "rename": "重命名", "duplicate": "复制一份",
+    "select all": "全选", "clear": "清空", "reset": "重置", "restore": "恢复",
+    "refresh": "刷新", "reload": "重新加载", "restart": "重启", "update": "更新",
+    "install": "安装", "uninstall": "卸载", "enable": "启用", "disable": "禁用",
+    "apply": "应用", "confirm": "确认", "cancel": "取消", "ok": "确定", "done": "完成",
+    "next": "下一步", "back": "返回 / 上一步", "skip": "跳过", "continue": "继续",
+    "start": "开始", "stop": "停止", "pause": "暂停", "resume": "继续", "retry": "重试",
+    "preview": "预览", "render": "渲染", "layout": "布局", "properties": "属性面板",
+    "inspector": "检查器 / 属性面板", "console": "控制台", "output": "输出面板", "problems": "问题 / 错误列表",
+    "history": "历史记录", "timeline": "时间轴", "layers": "图层", "filters": "滤镜 / 筛选",
+    "effects": "效果", "transform": "变换", "scale": "缩放", "rotate": "旋转", "move": "移动",
+    "zoom": "缩放视图", "zoom in": "放大", "zoom out": "缩小", "fit": "适配窗口",
+    "split": "拆分视图", "merge": "合并", "branch": "分支", "commit": "提交", "push": "推送",
+    "pull": "拉取", "sync": "同步", "diff": "差异对比", "stash": "暂存",
+    "toggle": "切换开关", "auto": "自动", "manual": "手动", "default": "默认", "custom": "自定义",
+    "advanced": "高级设置", "security": "安全", "privacy": "隐私", "permissions": "权限",
+    "network": "网络", "proxy": "代理", "shortcuts": "快捷键", "keybindings": "按键绑定",
+    "notifications": "通知", "about": "关于", "version": "版本", "documentation": "文档",
+    "feedback": "反馈", "sign in": "登录", "sign out": "退出登录", "login": "登录", "logout": "退出登录",
+    "share": "分享", "download": "下载", "upload": "上传", "backup": "备份", "archive": "归档",
+    "filter": "筛选", "sort": "排序", "group": "分组", "pin": "置顶 / 固定", "collapse": "折叠", "expand": "展开",
+    "mode": "模式", "object mode": "物体模式", "edit mode": "编辑模式", "sculpt mode": "雕刻模式",
+    "shading": "着色模式", "modeling": "建模", "animation": "动画", "compositing": "合成",
+    "add": "添加", "mesh": "网格", "camera": "摄像机", "light": "灯光", "material": "材质", "texture": "纹理"
+  };
+
+  function matchLocalOcrPhrases(phrases) {
+    const { map } = buildAllEntriesIndex(true);
+    const matched = [];
+    const unmatched = [];
+    const seenKeys = new Set();
+
+    (phrases || []).forEach((p) => {
+      const raw = String(p?.text || "").trim();
+      if (!raw) return;
+      const clean = raw.replace(/[:：\.…]+$/, "").trim();
+      const key = clean.toLowerCase();
+      if (!key || seenKeys.has(key)) return;
+      seenKeys.add(key);
+
+      // 1. Direct lookup in full local vocabulary packs
+      let hit = map.get(key);
+      // 2. Try stripping trailing parenthetical or shortcut hints
+      if (!hit) {
+        const stripped = key.replace(/\s*\([^)]*\)\s*$/, "").trim();
+        if (stripped && stripped !== key) hit = map.get(stripped);
+      }
+
+      if (hit) {
+        matched.push({
+          word: hit.word,
+          shortcut: hit.shortcut || "",
+          meaning: hit.meaning,
+          category: hit._bookName || hit.category || "本地词库",
+          bookId: hit.bookId || "custom",
+          uiSection: hit.uiSection || "本地离线识图",
+          uiLocation: hit.uiLocation || "Windows 离线 OCR"
+        });
+        return;
+      }
+
+      // 3. Lookup in built-in common UI dictionary
+      if (COMMON_UI_DICT[key]) {
+        matched.push({
+          word: clean,
+          shortcut: "",
+          meaning: COMMON_UI_DICT[key],
+          category: "通用软件界面词典",
+          bookId: "custom",
+          uiSection: "本地离线识图",
+          uiLocation: "Windows 离线 OCR"
+        });
+        return;
+      }
+
+      // 4. Token-level partial match for 2-word phrases (e.g. "File Settings")
+      const tokens = key.split(/\s+/).filter((t) => t.length >= 3);
+      if (tokens.length >= 2 && tokens.length <= 4) {
+        const parts = [];
+        let hits = 0;
+        tokens.forEach((tok) => {
+          const eHit = map.get(tok);
+          if (eHit) { parts.push(eHit.meaning.split(/[；;，,]/)[0]); hits++; }
+          else if (COMMON_UI_DICT[tok]) { parts.push(COMMON_UI_DICT[tok]); hits++; }
+        });
+        if (hits === tokens.length && parts.length > 0) {
+          matched.push({
+            word: clean,
+            shortcut: "",
+            meaning: parts.join(" · "),
+            category: "本地组合词匹配",
+            bookId: "custom",
+            uiSection: "本地离线识图",
+            uiLocation: "Windows 离线 OCR"
+          });
+          return;
+        }
+      }
+
+      // 5. Unmatched English phrase — keep for display, lookup, or adding to vocab
+      unmatched.push({
+        word: clean,
+        shortcut: "",
+        meaning: "",
+        category: "未命中本地词典",
+        bookId: "custom",
+        uiSection: "本地离线识图",
+        uiLocation: "Windows 离线 OCR"
+      });
+    });
+
+    return { matched, unmatched };
+  }
+
+  function renderLocalOcrScanResult(res) {
+    const resEl = document.getElementById("ui-scan-result");
+    if (!resEl) return;
+    const phrases = Array.isArray(res?.phrases) ? res.phrases : [];
+    const { matched, unmatched } = matchLocalOcrPhrases(phrases);
+    const totalCount = matched.length + unmatched.length;
+    const manyUnmatched = unmatched.length > 3;
+
+    const bannerHtml = manyUnmatched
+      ? `<div class="scan-ocr-banner warn">
+           <span>当前为本地离线识字匹配，检测到部分未知按钮或长句；接入自己的视觉 AI 接口（或本地 Ollama）翻译会更准确完整 →</span>
+           <button type="button" id="btn-ocr-goto-api" class="scan-ocr-config-link">[前往配置]</button>
+         </div>`
+      : `<div class="scan-ocr-banner subtle">
+           <span>当前使用 Windows 本地离线 OCR 识别</span>
+           <button type="button" id="btn-ocr-goto-api" class="scan-ocr-config-link">[配置视觉 AI 解锁深度解析]</button>
+         </div>`;
+
+    const matchedRows = matched.map((it, idx) => `
+      <div class="scan-item-row">
+        <div class="scan-item-left">
+          <div class="scan-item-top">
+            <span class="scan-item-word">${escapeHtml(it.word)}</span>
+            ${it.shortcut ? `<kbd class="atlas-item-kbd">${escapeHtml(it.shortcut)}</kbd>` : ""}
+          </div>
+          <div class="scan-item-meaning">${escapeHtml(it.meaning)}</div>
+        </div>
+        <div class="scan-item-btns">
+          <button type="button" class="scan-mini-btn" data-ocr-speak="${escapeHtml(it.word)}" title="发音">🔊</button>
+          <button type="button" class="scan-mini-btn" data-ocr-add-matched="${idx}">+ 收入词库</button>
+        </div>
+      </div>
+    `).join("");
+
+    const unmatchedRows = unmatched.map((it, idx) => `
+      <div class="scan-item-row unmatched">
+        <div class="scan-item-left">
+          <div class="scan-item-top">
+            <span class="scan-item-word">${escapeHtml(it.word)}</span>
+            <span class="scan-unmatched-badge">未命中词典</span>
+          </div>
+        </div>
+        <div class="scan-item-btns">
+          <button type="button" class="scan-mini-btn" data-ocr-speak="${escapeHtml(it.word)}" title="发音">🔊</button>
+          <button type="button" class="scan-mini-btn" data-ocr-lookup="${escapeHtml(it.word)}" title="去翻译查词">查词</button>
+          <button type="button" class="scan-mini-btn" data-ocr-add-unmatched="${idx}">+ 收入</button>
+        </div>
+      </div>
+    `).join("");
+
+    resEl.classList.remove("hidden");
+    resEl.innerHTML = `
+      ${bannerHtml}
+      <div class="scan-header-card">
+        <div>
+          <div class="scan-header-title">离线 OCR 界面识字结果</div>
+          <div class="scan-header-sub">共提取 ${totalCount} 项英文 · 已匹配 ${matched.length} 项${unmatched.length ? ` · 待查 ${unmatched.length} 项` : ""}</div>
+        </div>
+        <button type="button" id="btn-scan-again" class="scan-mini-btn">重新识图</button>
+      </div>
+      ${matched.length ? `
+        <div class="scan-section-card">
+          <div class="scan-section-title">已匹配本地词库 (${matched.length})</div>
+          ${matchedRows}
+        </div>
+      ` : ""}
+      ${unmatched.length ? `
+        <div class="scan-section-card">
+          <div class="scan-section-title">其他识别到的英文短语 (${unmatched.length})</div>
+          ${unmatchedRows}
+        </div>
+      ` : ""}
+      ${totalCount === 0 ? `<div class="empty-state">未在截图中识别到英文文字，请重新框选包含英文按钮的界面区域。</div>` : ""}
+      ${matched.length > 0 ? `
+        <div class="scan-footer-bar">
+          <button type="button" id="btn-ocr-import-quiz" class="primary-btn">全部导入词库并开始抽查 (${matched.length})</button>
+        </div>
+      ` : ""}
+    `;
+
+    document.getElementById("btn-ocr-goto-api")?.addEventListener("click", () => HostBridge.openSettings("api", null));
+    document.getElementById("btn-scan-again")?.addEventListener("click", resetUiScanStage);
+    resEl.querySelectorAll("[data-ocr-speak]").forEach((btn) => {
+      btn.addEventListener("click", () => VoiceEngine.speak(btn.dataset.ocrSpeak, state.settings.voice));
+    });
+    resEl.querySelectorAll("[data-ocr-lookup]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const text = btn.dataset.ocrLookup;
+        if (!text) return;
+        setChatMode("translate");
+        const input = document.getElementById("chat-input");
+        if (input) {
+          input.value = text;
+          sendChatOrTranslate();
+        }
+      });
+    });
+    resEl.querySelectorAll("[data-ocr-add-matched]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const item = matched[Number(btn.dataset.ocrAddMatched)];
+        if (!item) return;
+        addOrUpdateWeakWord({ ...item, source: "local_ocr" });
+        await saveWeakWords();
+        btn.textContent = "已收入 ✓";
+        btn.classList.add("saved");
+        btn.disabled = true;
+      });
+    });
+    resEl.querySelectorAll("[data-ocr-add-unmatched]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const item = unmatched[Number(btn.dataset.ocrAddUnmatched)];
+        if (!item) return;
+        addOrUpdateWeakWord({ ...item, meaning: "（截图待补充释义）", source: "local_ocr" });
+        await saveWeakWords();
+        btn.textContent = "已收入 ✓";
+        btn.classList.add("saved");
+        btn.disabled = true;
+      });
+    });
+
+    document.getElementById("btn-ocr-import-quiz")?.addEventListener("click", async () => {
+      const btn = document.getElementById("btn-ocr-import-quiz");
+      if (btn) { btn.disabled = true; btn.textContent = "正在导入词库..."; }
+      try {
+        const packId = "ui_scan_pack";
+        const existingPack = (state.knowledgePacks || []).find((p) => p.id === packId);
+        const existingEntries = existingPack ? [...(existingPack.entries || [])] : [];
+        const existingKeys = new Set(existingEntries.map((e) => `${(e.word || "").toLowerCase()}::${e.uiSection || ""}`));
+        const sectionTitle = "离线 OCR · 截图界面";
+        matched.forEach((it) => {
+          const k = `${it.word.toLowerCase()}::${sectionTitle}`;
+          if (!existingKeys.has(k)) {
+            existingEntries.push({
+              id: `ocr_${Math.random().toString(36).slice(2, 9)}`,
+              bookId: "custom",
+              word: it.word,
+              meaning: it.meaning,
+              shortcut: it.shortcut,
+              category: it.category,
+              uiSection: sectionTitle,
+              uiLocation: it.uiLocation,
+              level: "UI"
+            });
+            existingKeys.add(k);
+          }
+        });
+        const packToSave = {
+          id: packId,
+          bookId: "custom",
+          name: "📷 截图识界面词库",
+          description: "由「识图」自动提取并归档的软件界面按钮，可在场景图鉴中按界面复习。",
+          level: "UI",
+          enabled: true,
+          isBuiltIn: false,
+          entries: existingEntries
+        };
+        const saveRes = await HostBridge.rpc("saveKnowledgePack", packToSave);
+        if (saveRes?.knowledgePacks) state.knowledgePacks = saveRes.knowledgePacks;
+        else {
+          const idx = state.knowledgePacks.findIndex((p) => p.id === packId);
+          if (idx >= 0) state.knowledgePacks[idx] = packToSave;
+          else state.knowledgePacks.push(packToSave);
+        }
+        const { byBook } = buildAllEntriesIndex(true);
+        launchQuizSession(matched, "custom", byBook.all, { isWarmup: false });
+      } catch {
+        if (btn) { btn.disabled = false; btn.textContent = "导入失败，点击重试"; }
+      }
+    });
   }
 
   function renderUiScanResult(data) {

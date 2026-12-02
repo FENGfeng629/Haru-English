@@ -145,6 +145,7 @@ public partial class MainWindow : Window
 
     private readonly StorageService _storage;
     private readonly AiApiService _ai = new();
+    private readonly LocalOcrService _localOcr = new();
     private readonly TtsService _tts;
     private readonly CloudSyncService _cloud = new();
 
@@ -1866,12 +1867,37 @@ public partial class MainWindow : Window
                 });
             }
 
+            case "ocrAnalyzeUiScreenshot":
+            {
+                var imageDataUrl = payload["imageDataUrl"]?.ToString() ?? "";
+                return await _localOcr.ExtractUiPhrasesAsync(imageDataUrl);
+            }
+
             case "aiAnalyzeUiScreenshot":
             {
                 var settings = _storage.LoadSettings();
                 var imageDataUrl = payload["imageDataUrl"]?.ToString() ?? "";
                 var hint = payload["hint"]?.ToString();
-                return await _ai.AnalyzeUiScreenshotAsync(settings.Api, imageDataUrl, hint);
+
+                // Engine A: Try configured Vision AI / local Ollama first
+                var aiRes = await _ai.AnalyzeUiScreenshotAsync(settings.Api, imageDataUrl, hint);
+                if (aiRes["ok"]?.GetValue<bool>() == true)
+                {
+                    aiRes["engine"] = "vision_ai";
+                    return aiRes;
+                }
+
+                // Engine B: Seamless fallback to Windows native offline OCR
+                var ocrRes = await _localOcr.ExtractUiPhrasesAsync(imageDataUrl);
+                if (ocrRes["ok"]?.GetValue<bool>() == true)
+                {
+                    ocrRes["fallbackReason"] = aiRes["needApiConfig"]?.GetValue<bool>() == true
+                        ? "no_api_key"
+                        : (aiRes["error"]?.ToString() ?? "vision_unavailable");
+                    return ocrRes;
+                }
+
+                return ocrRes;
             }
 
             case "aiTranscribe":

@@ -6076,3 +6076,68 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   color: var(--text-secondary);
   line-height: 1.5;
 }
+
+/* ==================== LOCAL OFFLINE OCR BANNER & UNMATCHED ROWS ==================== */
+.scan-ocr-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  flex-wrap: wrap;
+}
+
+.scan-ocr-banner.subtle {
+  background: var(--bg-soft);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.scan-ocr-banner.warn {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  color: #B45309;
+}
+
+[data-theme="dark"] .scan-ocr-banner.warn {
+  color: #FBBF24;
+}
+
+.scan-ocr-config-link {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 0;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.scan-ocr-banner.warn .scan-ocr-config-link {
+  color: #D97706;
+}
+
+[data-theme="dark"] .scan-ocr-banner.warn .scan-ocr-config-link {
+  color: #FCD34D;
+}
+
+.scan-item-row.unmatched {
+  border: 1px dashed var(--border-subtle);
+  background: transparent;
+}
+
+.scan-unmatched-badge {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-soft);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+}

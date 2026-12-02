@@ -300,6 +300,8 @@ window.HaruPet = (() => {
         height: h,
         transparent: true,
         backgroundAlpha: 0,
+        clearBeforeRender: true,
+        preserveDrawingBuffer: false,
         antialias: true,
         autoDensity: true,
         resolution: window.devicePixelRatio || 1,

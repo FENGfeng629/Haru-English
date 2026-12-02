@@ -1367,8 +1367,17 @@
       VoiceEngine.stopListening();
     }
     ["chat", "actions", "quiz"].forEach((id) => {
-      document.getElementById(`${id}-panel`)?.classList.add("hidden");
+      const panel = document.getElementById(`${id}-panel`);
+      if (!panel) return;
+      panel.classList.add("hidden");
     });
+    // Reset scroll positions on hide so next open never flashes stale scroll state
+    const qBody = document.getElementById("quiz-body");
+    if (qBody) qBody.scrollTop = 0;
+    const scanStage = document.getElementById("ui-scan-stage");
+    if (scanStage) scanStage.scrollTop = 0;
+    const actGrid = document.getElementById("actions-grid");
+    if (actGrid) actGrid.scrollTop = 0;
     if (!skipSync) {
       state.quiz = null;
     }

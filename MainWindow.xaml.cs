@@ -984,20 +984,22 @@ public partial class MainWindow : Window
 
     private void ApplyWindowBoundsDirect(double targetLeft, double targetTop, double targetW, double targetH)
     {
-        bool expanding = targetW > Width || targetH > Height;
-        if (expanding)
+        if (_hwnd != IntPtr.Zero)
         {
-            if (Math.Abs(Left - targetLeft) >= 1) Left = targetLeft;
-            if (Math.Abs(Top - targetTop) >= 1) Top = targetTop;
-            if (Math.Abs(Width - targetW) >= 1) Width = targetW;
-            if (Math.Abs(Height - targetH) >= 1) Height = targetH;
+            // Single atomic Win32 move+resize avoids 4 separate WPF Left/Top/Width/Height WM_WINDOWPOSCHANGED frames
+            var dpi = VisualTreeHelper.GetDpi(this);
+            int pxLeft = (int)Math.Round(targetLeft * dpi.DpiScaleX);
+            int pxTop = (int)Math.Round(targetTop * dpi.DpiScaleY);
+            int pxW = Math.Max(180, (int)Math.Round(targetW * dpi.DpiScaleX));
+            int pxH = Math.Max(180, (int)Math.Round(targetH * dpi.DpiScaleY));
+            SetWindowPos(_hwnd, IntPtr.Zero, pxLeft, pxTop, pxW, pxH, SWP_NOZORDER | SWP_NOACTIVATE);
         }
         else
         {
-            if (Math.Abs(Width - targetW) >= 1) Width = targetW;
-            if (Math.Abs(Height - targetH) >= 1) Height = targetH;
             if (Math.Abs(Left - targetLeft) >= 1) Left = targetLeft;
             if (Math.Abs(Top - targetTop) >= 1) Top = targetTop;
+            if (Math.Abs(Width - targetW) >= 1) Width = targetW;
+            if (Math.Abs(Height - targetH) >= 1) Height = targetH;
         }
 
         UpdateClickThroughFromCursor();

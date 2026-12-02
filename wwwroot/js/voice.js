@@ -11,11 +11,23 @@ window.VoiceEngine = (() => {
   const MAX_DECODED_CACHE = 80;
   const decodedAudioCache = new Map();
 
+  function containsChinese(str) {
+    return /[\u4E00-\u9FFF]/.test(str || "");
+  }
+
+  function resolveEffectiveEdgeVoice(cleanText, edgeVoice) {
+    const base = edgeVoice || "en-GB-SoniaNeural";
+    if (containsChinese(cleanText) && !base.toLowerCase().startsWith("zh-")) {
+      return "zh-CN-XiaoxiaoNeural";
+    }
+    return base;
+  }
+
   function buildVoiceCacheKey(cleanText, cfg) {
     const provider = (cfg.ttsProvider || "edge").toLowerCase();
     const voiceName = provider === "openai"
       ? (cfg.openAiVoice || "nova")
-      : (cfg.edgeVoice || "en-US-AnaNeural");
+      : resolveEffectiveEdgeVoice(cleanText, cfg.edgeVoice);
     const rate = Number(cfg.speechRate || 1.0).toFixed(2);
     const pitch = Number(cfg.speechPitch || 1.0).toFixed(2);
     return `${provider}|${voiceName}|${rate}|${pitch}|${cleanText}`;
@@ -393,13 +405,16 @@ window.VoiceEngine = (() => {
     window.speechSynthesis.cancel();
 
     const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "en-US";
+    const isZh = containsChinese(text);
+    utter.lang = isZh ? "zh-CN" : "en-US";
     utter.rate = Math.max(0.5, Math.min(2, cfg.speechRate || 1.0));
     utter.pitch = Math.max(0.5, Math.min(1.6, cfg.speechPitch || 1.0));
 
     const voices = window.speechSynthesis.getVoices() || [];
     let chosen = null;
-    if (cfg.webSpeechVoice) {
+    if (isZh) {
+      chosen = voices.find((v) => /zh-CN|zh_CN/i.test(v.lang)) || voices.find((v) => /^zh/i.test(v.lang));
+    } else if (cfg.webSpeechVoice) {
       chosen = voices.find((v) => v.name === cfg.webSpeechVoice);
     }
     if (!chosen) {

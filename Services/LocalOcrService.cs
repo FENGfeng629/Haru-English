@@ -13,12 +13,15 @@ public class LocalOcrService
     private static readonly Regex EnglishLetterRegex = new(@"[A-Za-z]{2,}", RegexOptions.Compiled);
     private static readonly Regex PureNoiseRegex = new(@"^[\d\s\p{P}\p{S}]+$", RegexOptions.Compiled);
 
-    private sealed class OcrSegment
+    private sealed class OcrParagraph
     {
-        public double X { get; set; }
-        public double Y { get; set; }
-        public double Height { get; set; }
-        public double Bottom => Y + Height;
+        public double Left { get; set; }
+        public double Right { get; set; }
+        public double Top { get; set; }
+        public double Bottom { get; set; }
+        public double AvgLineHeight { get; set; }
+        public int LineCount { get; set; } = 1;
+        public int WordCount { get; set; }
         public string Text { get; set; } = "";
     }
 
@@ -69,15 +72,14 @@ public class LocalOcrService
                 BitmapAlphaMode.Premultiplied);
 
             var ocrResult = await engine.RecognizeAsync(softwareBitmap);
-            var rawSegments = new List<OcrSegment>();
+            var lineBoxes = new List<OcrParagraph>();
 
             foreach (var line in ocrResult.Lines)
             {
                 var words = line.Words;
                 if (words == null || words.Count == 0) continue;
 
-                // Group words on the same line by horizontal gap:
-                // keep normal sentence spacing intact while splitting genuinely distinct UI columns
+                // Split a single OCR line only when there is a clear multi-column gap (> 2.2x line height)
                 var currentTokens = new List<OcrWord>();
                 for (int i = 0; i < words.Count; i++)
                 {
@@ -93,9 +95,9 @@ public class LocalOcrService
                     double gap = curr.X - (prev.X + prev.Width);
                     double avgH = Math.Max(8.0, (prev.Height + curr.Height) * 0.5);
 
-                    if (gap > avgH * 1.9)
+                    if (gap > avgH * 2.2)
                     {
-                        AddSegment(currentTokens, rawSegments);
+                        AddLineBox(currentTokens, lineBoxes);
                         currentTokens.Clear();
                     }
                     currentTokens.Add(w);
@@ -103,40 +105,79 @@ public class LocalOcrService
 
                 if (currentTokens.Count > 0)
                 {
-                    AddSegment(currentTokens, rawSegments);
+                    AddLineBox(currentTokens, lineBoxes);
                 }
             }
 
-            // Sort top-to-bottom (bucketed by 12px rows) then left-to-right
-            rawSegments.Sort((a, b) =>
+            // Sort top-to-bottom (bucketed by 10px bands) then left-to-right
+            lineBoxes.Sort((a, b) =>
             {
-                int rowA = (int)Math.Round(a.Y / 12.0);
-                int rowB = (int)Math.Round(b.Y / 12.0);
+                int rowA = (int)Math.Round(a.Top / 10.0);
+                int rowB = (int)Math.Round(b.Top / 10.0);
                 int cmp = rowA.CompareTo(rowB);
-                return cmp != 0 ? cmp : a.X.CompareTo(b.X);
+                return cmp != 0 ? cmp : a.Left.CompareTo(b.Left);
             });
 
-            // Merge wrapped multi-line English sentences/paragraphs that share left margin & font size
-            var merged = new List<OcrSegment>();
-            foreach (var seg in rawSegments)
+            // Cluster consecutive visual lines into natural paragraphs by BoundingRect overlap & line spacing
+            var paragraphs = new List<OcrParagraph>();
+            foreach (var seg in lineBoxes)
             {
-                if (merged.Count > 0 && ShouldMergeWrappedLine(merged[^1], seg))
+                // Find the closest preceding paragraph in the same horizontal column
+                OcrParagraph? target = null;
+                double bestDy = double.MaxValue;
+                for (int i = paragraphs.Count - 1; i >= 0; i--)
                 {
-                    merged[^1].Text = $"{merged[^1].Text} {seg.Text}".Trim();
-                    merged[^1].Height = Math.Max(merged[^1].Height, seg.Bottom - merged[^1].Y);
+                    var cand = paragraphs[i];
+                    double avgH = (cand.AvgLineHeight + seg.AvgLineHeight) * 0.5;
+                    double dy = seg.Top - cand.Bottom;
+                    if (dy > avgH * 1.6) break; // too far below, no need to scan much older blocks
+
+                    if (CanClusterIntoParagraph(cand, seg, out double verticalGap) && verticalGap < bestDy)
+                    {
+                        bestDy = verticalGap;
+                        target = cand;
+                    }
+                }
+
+                if (target != null)
+                {
+                    // Handle hyphenated word wrap cleanly (e.g. "inter-" + "face" -> "interface")
+                    if (target.Text.EndsWith('-') && !target.Text.EndsWith(" -") && seg.Text.Length > 0 && char.IsLower(seg.Text[0]))
+                    {
+                        target.Text = target.Text[..^1] + seg.Text;
+                    }
+                    else
+                    {
+                        target.Text = $"{target.Text} {seg.Text}".Trim();
+                    }
+                    target.Left = Math.Min(target.Left, seg.Left);
+                    target.Right = Math.Max(target.Right, seg.Right);
+                    target.Bottom = Math.Max(target.Bottom, seg.Bottom);
+                    target.AvgLineHeight = (target.AvgLineHeight * target.LineCount + seg.AvgLineHeight) / (target.LineCount + 1);
+                    target.LineCount++;
+                    target.WordCount += seg.WordCount;
                 }
                 else
                 {
-                    merged.Add(seg);
+                    paragraphs.Add(seg);
                 }
             }
 
+            // Re-sort final paragraphs top-to-bottom, left-to-right
+            paragraphs.Sort((a, b) =>
+            {
+                int rowA = (int)Math.Round(a.Top / 16.0);
+                int rowB = (int)Math.Round(b.Top / 16.0);
+                int cmp = rowA.CompareTo(rowB);
+                return cmp != 0 ? cmp : a.Left.CompareTo(b.Left);
+            });
+
             var arr = new JsonArray();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var seg in merged)
+            foreach (var p in paragraphs)
             {
-                var clean = CleanText(seg.Text);
-                if (clean.Length < 2 || clean.Length > 360) continue;
+                var clean = CleanText(p.Text);
+                if (clean.Length < 2 || clean.Length > 1200) continue;
                 if (PureNoiseRegex.IsMatch(clean)) continue;
                 if (!EnglishLetterRegex.IsMatch(clean)) continue;
                 if (!seen.Add(clean)) continue;
@@ -144,10 +185,11 @@ public class LocalOcrService
                 arr.Add(new JsonObject
                 {
                     ["text"] = clean,
-                    ["x"] = Math.Round(seg.X),
-                    ["y"] = Math.Round(seg.Y)
+                    ["x"] = Math.Round(p.Left),
+                    ["y"] = Math.Round(p.Top),
+                    ["lines"] = p.LineCount
                 });
-                if (arr.Count >= 60) break;
+                if (arr.Count >= 40) break;
             }
 
             return new JsonObject
@@ -169,42 +211,56 @@ public class LocalOcrService
         }
     }
 
-    private static bool ShouldMergeWrappedLine(OcrSegment prev, OcrSegment curr)
+    private static bool CanClusterIntoParagraph(OcrParagraph prev, OcrParagraph curr, out double dy)
     {
-        // Same paragraph column (left X within 24px), close vertical spacing, and prev looks like an unfinished sentence
-        double dx = Math.Abs(curr.X - prev.X);
-        if (dx > 24) return false;
+        double avgH = Math.Max(8.0, (prev.AvgLineHeight + curr.AvgLineHeight) * 0.5);
+        dy = curr.Top - prev.Bottom;
 
-        double dy = curr.Y - prev.Bottom;
-        double lineH = Math.Max(10.0, Math.Min(prev.Height, curr.Height));
-        if (dy < -4 || dy > lineH * 1.4) return false;
+        // 1. Vertical spacing check: must be consecutive lines within 0.85 * avgLineHeight
+        if (dy < -avgH * 0.45 || dy > avgH * 0.85) return false;
 
-        // Avoid merging short 1-2 word menu buttons stacked vertically (e.g., "File" / "Edit" / "View")
-        int prevWords = prev.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
-        if (prevWords < 4) return false;
+        // 2. Same-column check: horizontal X ranges must overlap
+        double overlap = Math.Min(prev.Right, curr.Right) - Math.Max(prev.Left, curr.Left);
+        if (overlap <= 0) return false;
 
-        // If previous line ends with terminal sentence punctuation, start a new entry
-        var trimmed = prev.Text.TrimEnd();
-        if (trimmed.EndsWith('.') || trimmed.EndsWith('!') || trimmed.EndsWith('?') || trimmed.EndsWith(':'))
-            return false;
+        // Also avoid merging two columns that barely graze edges while having completely different left alignments
+        double leftDiff = Math.Abs(curr.Left - prev.Left);
+        double minWidth = Math.Max(1.0, Math.Min(prev.Right - prev.Left, curr.Right - curr.Left));
+        if (leftDiff > avgH * 3.5 && overlap < minWidth * 0.35) return false;
 
-        return prev.Text.Length + curr.Text.Length < 340;
+        // 3. Exclude noticeably larger-font standalone short headings from merging with body text
+        bool prevIsLargeHeading = prev.LineCount == 1 && prev.WordCount <= 8 && prev.AvgLineHeight > curr.AvgLineHeight * 1.28;
+        bool currIsLargeHeading = curr.WordCount <= 8 && curr.AvgLineHeight > prev.AvgLineHeight * 1.28;
+        if (prevIsLargeHeading || currIsLargeHeading) return false;
+
+        // 4. Cap single paragraph length to keep cards readable
+        if (prev.Text.Length + curr.Text.Length > 1150) return false;
+
+        return true;
     }
 
-    private static void AddSegment(List<OcrWord> tokens, List<OcrSegment> output)
+    private static void AddLineBox(List<OcrWord> tokens, List<OcrParagraph> output)
     {
         var joined = CleanText(string.Join(" ", tokens.Select(t => t.Text.Trim()).Where(s => !string.IsNullOrEmpty(s))));
         if (joined.Length < 2) return;
         if (PureNoiseRegex.IsMatch(joined)) return;
         if (!EnglishLetterRegex.IsMatch(joined)) return;
 
-        var first = tokens[0].BoundingRect;
-        double maxH = tokens.Max(t => t.BoundingRect.Height);
-        output.Add(new OcrSegment
+        double minX = tokens.Min(t => t.BoundingRect.X);
+        double maxX = tokens.Max(t => t.BoundingRect.X + t.BoundingRect.Width);
+        double minY = tokens.Min(t => t.BoundingRect.Y);
+        double maxY = tokens.Max(t => t.BoundingRect.Y + t.BoundingRect.Height);
+        double lineH = Math.Max(8.0, maxY - minY);
+
+        output.Add(new OcrParagraph
         {
-            X = first.X,
-            Y = first.Y,
-            Height = Math.Max(8.0, maxH),
+            Left = minX,
+            Right = maxX,
+            Top = minY,
+            Bottom = maxY,
+            AvgLineHeight = lineH,
+            LineCount = 1,
+            WordCount = joined.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length,
             Text = joined
         });
     }

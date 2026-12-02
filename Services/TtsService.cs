@@ -57,6 +57,16 @@ public class TtsService
         }
     }
 
+    private static string ResolveEdgeVoice(VoiceConfig voice, string text)
+    {
+        var configured = string.IsNullOrWhiteSpace(voice.EdgeVoice) ? "en-GB-SoniaNeural" : voice.EdgeVoice.Trim();
+        if (FreeTranslateService.ContainsChinese(text) && !configured.StartsWith("zh-", StringComparison.OrdinalIgnoreCase))
+        {
+            return "zh-CN-XiaoxiaoNeural";
+        }
+        return configured;
+    }
+
     public async Task PrewarmBatchAsync(IEnumerable<(VoiceConfig voice, string text)> items, ApiConfig api)
     {
         try
@@ -76,7 +86,7 @@ public class TtsService
 
             var voiceName = provider == "openai"
                 ? (string.IsNullOrWhiteSpace(voice.OpenAiVoice) ? "nova" : voice.OpenAiVoice)
-                : (string.IsNullOrWhiteSpace(voice.EdgeVoice) ? "en-US-AnaNeural" : voice.EdgeVoice);
+                : ResolveEdgeVoice(voice, text);
 
             var cacheKey = BuildCacheKey(provider, voiceName, voice.SpeechRate, voice.SpeechPitch, text);
             if (TryGetCached(cacheKey, provider, voiceName, out _)) continue;
@@ -125,7 +135,7 @@ public class TtsService
 
         var voiceName = provider == "openai"
             ? (string.IsNullOrWhiteSpace(voice.OpenAiVoice) ? "nova" : voice.OpenAiVoice)
-            : (string.IsNullOrWhiteSpace(voice.EdgeVoice) ? "en-US-AnaNeural" : voice.EdgeVoice);
+            : ResolveEdgeVoice(voice, cleanText);
 
         var cacheKey = BuildCacheKey(provider, voiceName, voice.SpeechRate, voice.SpeechPitch, cleanText);
 

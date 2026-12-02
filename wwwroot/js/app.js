@@ -1684,13 +1684,22 @@
       thinkingEl.remove();
 
       HaruPet.performAction(res.emotion || "friendly");
-      const spokenText = res.spokenEnglish || text;
+      const isZhInput = /[\u4E00-\u9FFF]/.test(text);
+      const zhTrans = (res.translation || "").trim();
+      const enText = (res.spokenEnglish || text).trim();
+      const targetSpeak = isZhInput ? enText : (zhTrans || enText);
+      const isLongSentence = text.split(/\s+/).length >= 5 || text.length > 36;
+      if (!state.settings.autoSpeak && targetSpeak && typeof VoiceEngine.prewarm === "function") {
+        VoiceEngine.prewarm([targetSpeak], state.settings.voice);
+      }
       appendAssistantBubble({
-        replyEn: res.phonetic ? `${spokenText}  ${res.phonetic}` : spokenText,
-        replyZh: res.translation || "",
+        replyEn: res.phonetic ? `${enText}  ${res.phonetic}` : enText,
+        replyZh: zhTrans,
         correction: res.grammarNote || "",
-        vocabulary: res.keyWords || [],
-        speakText: spokenText,
+        vocabulary: isLongSentence ? [] : (res.keyWords || []),
+        speakText: targetSpeak,
+        speakLabel: isZhInput ? "朗读译文" : "朗读译文",
+        copyText: isZhInput ? enText : zhTrans,
         spoken: state.settings.autoSpeak
       });
     } else {
@@ -1751,7 +1760,20 @@
     return div;
   }
 
-  function appendAssistantBubble({ replyEn, replyZh, correction, vocabulary, speakText, spoken }) {
+  async function speakWithButtonFeedback(btn, text) {
+    if (!text) return;
+    if (btn) {
+      btn.classList.add("is-speaking");
+      btn.blur();
+    }
+    try {
+      await VoiceEngine.speak(text, state.settings.voice);
+    } finally {
+      if (btn) btn.classList.remove("is-speaking");
+    }
+  }
+
+  function appendAssistantBubble({ replyEn, replyZh, correction, vocabulary, speakText, speakLabel, copyText, spoken }) {
     const container = document.getElementById("chat-messages");
     const div = document.createElement("div");
     div.className = "chat-msg assistant";
@@ -1815,14 +1837,33 @@
     }
 
     const toSpeak = speakText || replyEn;
-    if (toSpeak) {
+    if (toSpeak || copyText) {
       const footer = document.createElement("div");
       footer.className = "msg-footer";
-      const playBtn = document.createElement("button");
-      playBtn.className = "mini-tag-btn";
-      playBtn.innerHTML = `${SPEAKER_SVG}<span>朗读</span>`;
-      playBtn.onclick = () => VoiceEngine.speak(toSpeak, state.settings.voice);
-      footer.appendChild(playBtn);
+      if (toSpeak) {
+        const playBtn = document.createElement("button");
+        playBtn.type = "button";
+        playBtn.className = "mini-tag-btn";
+        playBtn.innerHTML = `${SPEAKER_SVG}<span>${escapeHtml(speakLabel || "朗读")}</span>`;
+        playBtn.onclick = () => speakWithButtonFeedback(playBtn, toSpeak);
+        footer.appendChild(playBtn);
+      }
+      if (copyText) {
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "mini-tag-btn";
+        copyBtn.innerHTML = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg><span>复制</span>`;
+        copyBtn.onclick = async () => {
+          copyBtn.blur();
+          try { await navigator.clipboard.writeText(copyText); } catch {}
+          const span = copyBtn.querySelector("span");
+          if (span) {
+            span.textContent = "已复制";
+            setTimeout(() => { span.textContent = "复制"; }, 1400);
+          }
+        };
+        footer.appendChild(copyBtn);
+      }
       div.appendChild(footer);
     }
 
@@ -4862,7 +4903,7 @@
     `).join("");
 
     const translatedRows = translatedExtras.map((it, idx) => `
-      <div class="scan-item-row">
+      <div class="scan-item-row scan-para-row">
         <div class="scan-item-left">
           <div class="scan-item-top">
             <span class="scan-item-word">${escapeHtml(it.word)}</span>
@@ -4870,8 +4911,10 @@
           <div class="scan-item-meaning">${escapeHtml(it.meaning)}</div>
         </div>
         <div class="scan-item-btns">
-          <button type="button" class="scan-mini-btn" data-ocr-speak="${escapeHtml(it.word)}" title="发音">🔊</button>
-          <button type="button" class="scan-mini-btn" data-ocr-add-translated="${idx}">+ 生词本</button>
+          <button type="button" class="scan-mini-btn scan-speak-btn" data-ocr-speak-zh="${idx}" title="朗读中文译文">🔊</button>
+          <button type="button" class="scan-mini-btn scan-copy-btn" data-ocr-copy-zh="${idx}" title="复制译文">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+          </button>
         </div>
       </div>
     `).join("");
@@ -4910,7 +4953,7 @@
       ` : ""}
       ${translatedExtras.length ? `
         <div class="scan-section-card">
-          <div class="scan-section-title">整句与短语翻译 (${translatedExtras.length})</div>
+          <div class="scan-section-title">整句与段落翻译 (${translatedExtras.length})</div>
           ${translatedRows}
         </div>
       ` : ""}
@@ -4921,17 +4964,43 @@
         </div>
       ` : ""}
       ${totalCount === 0 ? `<div class="empty-state">未在截图中识别到英文文字，请重新框选包含英文按钮或句子的界面区域。</div>` : ""}
-      ${allWithMeaning.length > 0 ? `
+      ${matched.length > 0 ? `
         <div class="scan-footer-bar">
-          <button type="button" id="btn-ocr-import-quiz" class="primary-btn">全部导入词库并开始抽查 (${allWithMeaning.length})</button>
+          <button type="button" id="btn-ocr-import-quiz" class="primary-btn">全部导入词库并开始抽查 (${matched.length})</button>
         </div>
       ` : ""}
     `;
 
+    // Prewarm Chinese TTS for translated paragraphs so clicking 🔊 plays instantly
+    if (translatedExtras.length > 0 && typeof VoiceEngine.prewarm === "function") {
+      VoiceEngine.prewarm(translatedExtras.slice(0, 6).map((x) => x.meaning), state.settings.voice);
+    }
+
     document.getElementById("btn-ocr-goto-api")?.addEventListener("click", () => HostBridge.openSettings("api", null));
     document.getElementById("btn-scan-again")?.addEventListener("click", resetUiScanStage);
     resEl.querySelectorAll("[data-ocr-speak]").forEach((btn) => {
-      btn.addEventListener("click", () => VoiceEngine.speak(btn.dataset.ocrSpeak, state.settings.voice));
+      btn.addEventListener("click", () => speakWithButtonFeedback(btn, btn.dataset.ocrSpeak));
+    });
+    resEl.querySelectorAll("[data-ocr-speak-zh]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const item = translatedExtras[Number(btn.dataset.ocrSpeakZh)];
+        if (item?.meaning) speakWithButtonFeedback(btn, item.meaning);
+      });
+    });
+    resEl.querySelectorAll("[data-ocr-copy-zh]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.blur();
+        const item = translatedExtras[Number(btn.dataset.ocrCopyZh)];
+        if (!item?.meaning) return;
+        try { await navigator.clipboard.writeText(item.meaning); } catch {}
+        const orig = btn.innerHTML;
+        btn.textContent = "✓";
+        btn.classList.add("saved");
+        setTimeout(() => {
+          btn.innerHTML = orig;
+          btn.classList.remove("saved");
+        }, 1200);
+      });
     });
     resEl.querySelectorAll("[data-ocr-lookup]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -4988,7 +5057,7 @@
         const existingEntries = existingPack ? [...(existingPack.entries || [])] : [];
         const existingKeys = new Set(existingEntries.map((e) => `${(e.word || "").toLowerCase()}::${e.uiSection || ""}`));
         const sectionTitle = "离线 OCR · 截图界面";
-        allWithMeaning.forEach((it) => {
+        matched.forEach((it) => {
           const k = `${it.word.toLowerCase()}::${sectionTitle}`;
           if (!existingKeys.has(k)) {
             existingEntries.push({
@@ -5023,7 +5092,7 @@
           else state.knowledgePacks.push(packToSave);
         }
         const { byBook } = buildAllEntriesIndex(true);
-        launchQuizSession(allWithMeaning, "custom", byBook.all, { isWarmup: false });
+        launchQuizSession(matched, "custom", byBook.all, { isWarmup: false });
       } catch {
         if (btn) { btn.disabled = false; btn.textContent = "导入失败，点击重试"; }
       }

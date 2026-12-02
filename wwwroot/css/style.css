@@ -6141,3 +6141,43 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   color: var(--text-muted);
   border: 1px solid var(--border-subtle);
 }
+
+.scan-mini-btn,
+.mini-tag-btn,
+.atlas-item-speak,
+.scan-ocr-config-link,
+.ui-scan-file-link {
+  outline: none;
+}
+
+.scan-mini-btn:focus,
+.mini-tag-btn:focus,
+.atlas-item-speak:focus,
+.scan-ocr-config-link:focus,
+.ui-scan-file-link:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.scan-speak-btn,
+.scan-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+}
+
+.scan-mini-btn.is-speaking,
+.mini-tag-btn.is-speaking {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+  animation: speakPulse 1s infinite ease-in-out;
+}
+
+@keyframes speakPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.72; transform: scale(0.95); }
+}

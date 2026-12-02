@@ -322,7 +322,7 @@
 
     <!-- Integrated Clash-Verge-Style Settings Window (Sidebar + 2-Col Bento Grid + Vocabulary Hub + Auto-Save) -->
     <div id="settings-modal" class="center-modal cv-settings hidden hit-zone">
-      <!-- Left Fixed Sidebar -->
+      <!-- Left Dual-State Material 3 Sidebar (200px Expanded ↔ 78px Compact Rail) -->
       <aside class="cv-sidebar">
         <div class="cv-brand" id="cv-drag-brand">
           <div class="cv-brand-logo" aria-hidden="true">
@@ -332,51 +332,83 @@
             <span class="cv-brand-name">HaruMate</span>
             <span class="cv-brand-sub">AI Learning Companion</span>
           </div>
+          <button type="button" id="btn-toggle-sidebar" class="cv-sb-toggle-btn" data-sb-tip="收起导航" aria-label="收起或展开导航栏">
+            <svg id="icon-sidebar-collapse" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="18" height="18" x="3" y="3" rx="2"/>
+              <path d="M9 3v18"/>
+              <path d="m16 15-3-3 3-3"/>
+            </svg>
+            <svg id="icon-sidebar-expand" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" x2="20" y1="6" y2="6"/>
+              <line x1="4" x2="20" y1="12" y2="12"/>
+              <line x1="4" x2="20" y1="18" y2="18"/>
+            </svg>
+          </button>
         </div>
 
         <nav class="cv-nav" role="tablist" aria-label="设置导航">
-          <button type="button" class="cv-nav-item active" data-set-tab="overview" data-page-title="总览与外观" title="总览与外观" role="tab">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/></svg>
-            <span>总览与外观</span>
+          <button type="button" class="cv-nav-item active" data-set-tab="overview" data-page-title="总览与外观" data-sb-tip="总览与外观" role="tab">
+            <span class="cv-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/></svg></span>
+            <span class="cv-nav-label">总览与外观</span>
+            <span class="cv-nav-short">外观</span>
           </button>
-          <button type="button" class="cv-nav-item" data-set-tab="learning" data-page-title="英语学习" title="英语学习" role="tab">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg>
-            <span>英语学习</span>
+          <button type="button" class="cv-nav-item" data-set-tab="learning" data-page-title="英语学习" data-sb-tip="英语学习" role="tab">
+            <span class="cv-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg></span>
+            <span class="cv-nav-label">英语学习</span>
+            <span class="cv-nav-short">学习</span>
           </button>
-          <button type="button" class="cv-nav-item" data-set-tab="words" data-page-title="词库中心" title="词库中心" role="tab">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-            <span>词库中心</span>
+          <button type="button" class="cv-nav-item" data-set-tab="words" data-page-title="词库中心" data-sb-tip="词库中心" role="tab">
+            <span class="cv-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span>
+            <span class="cv-nav-label">词库中心</span>
+            <span class="cv-nav-short">词库</span>
           </button>
-          <button type="button" class="cv-nav-item" data-set-tab="api" data-page-title="AI 模型接口" title="AI 模型接口" role="tab">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>
-            <span>AI 模型接口</span>
+          <button type="button" class="cv-nav-item" data-set-tab="api" data-page-title="AI 模型接口" data-sb-tip="AI 模型接口" role="tab">
+            <span class="cv-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg></span>
+            <span class="cv-nav-label">AI 模型接口</span>
+            <span class="cv-nav-short">AI</span>
           </button>
-          <button type="button" class="cv-nav-item" data-set-tab="voice" data-page-title="语音与听力" title="语音与听力" role="tab">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>
-            <span>语音与听力</span>
+          <button type="button" class="cv-nav-item" data-set-tab="voice" data-page-title="语音与听力" data-sb-tip="语音与听力" role="tab">
+            <span class="cv-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg></span>
+            <span class="cv-nav-label">语音与听力</span>
+            <span class="cv-nav-short">语音</span>
           </button>
-          <button type="button" class="cv-nav-item" data-set-tab="data" data-page-title="数据与设置" title="数据与设置" role="tab">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
-            <span>数据与设置</span>
+          <button type="button" class="cv-nav-item" data-set-tab="data" data-page-title="数据与设置" data-sb-tip="数据与设置" role="tab">
+            <span class="cv-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg></span>
+            <span class="cv-nav-label">数据与设置</span>
+            <span class="cv-nav-short">数据</span>
           </button>
         </nav>
 
-        <!-- Permanent Bottom-Left Status Micro-Card -->
-        <div class="cv-status-card">
-          <div class="cv-status-metrics">
-            <div class="cv-metric">
-              <span class="cv-metric-label">今日进度</span>
-              <strong id="sb-today-words" class="cv-metric-val">0 / 10</strong>
+        <!-- Bottom Divider + Progress Micro-Card + Quick Actions -->
+        <div class="cv-sidebar-bottom">
+          <div class="cv-status-card">
+            <div class="cv-status-metrics">
+              <div class="cv-metric">
+                <span class="cv-metric-label">今日进度</span>
+                <strong id="sb-today-words" class="cv-metric-val">0 / 10</strong>
+              </div>
+              <div class="cv-metric-sep"></div>
+              <div class="cv-metric">
+                <span class="cv-metric-label">已连胜</span>
+                <strong id="sb-streak-days" class="cv-metric-val">0 天</strong>
+              </div>
             </div>
-            <div class="cv-metric-sep"></div>
-            <div class="cv-metric">
-              <span class="cv-metric-label">已连胜</span>
-              <strong id="sb-streak-days" class="cv-metric-val">0 天</strong>
+            <div class="cv-status-api">
+              <span id="sb-api-dot" class="cv-dot dot-idle"></span>
+              <span id="sb-api-status" class="cv-api-text">离线词库模式</span>
             </div>
           </div>
-          <div class="cv-status-api">
-            <span id="sb-api-dot" class="cv-dot dot-idle"></span>
-            <span id="sb-api-status" class="cv-api-text">离线词库模式</span>
+
+          <div class="cv-sb-quick-row">
+            <button type="button" id="btn-sb-progress-pill" class="cv-sb-quick-btn cv-sb-progress-only" data-sb-tip="今日进度 0 / 10 · 已连胜 0 天" aria-label="今日学习进度">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+            </button>
+            <button type="button" id="btn-sb-theme" class="cv-sb-quick-btn" data-sb-tip="切换浅/深色" aria-label="切换浅/深色">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+            </button>
+            <button type="button" id="btn-sb-about" class="cv-sb-quick-btn" data-sb-tip="关于与帮助" aria-label="关于与帮助">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" x2="12.01" y1="17" y2="17"/></svg>
+            </button>
           </div>
         </div>
       </aside>
@@ -386,18 +418,6 @@
         <!-- Integrated Topbar (Draggable Header + Page Title + Quick Actions + Window Controls) -->
         <header class="cv-topbar" id="cv-drag-topbar">
           <div class="cv-topbar-left">
-            <button type="button" id="btn-toggle-sidebar" class="cv-icon-btn cv-sidebar-toggle" title="收起侧栏" aria-label="收起或展开侧栏">
-              <svg id="icon-sidebar-collapse" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <rect width="18" height="18" x="3" y="3" rx="2"/>
-                <path d="M9 3v18"/>
-                <path d="m15 9-3 3 3 3"/>
-              </svg>
-              <svg id="icon-sidebar-expand" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <rect width="18" height="18" x="3" y="3" rx="2"/>
-                <path d="M9 3v18"/>
-                <path d="m14 9 3 3-3 3"/>
-              </svg>
-            </button>
             <h2 id="cv-page-title" class="cv-page-title">总览与外观</h2>
             <span id="cv-autosave-badge" class="cv-autosave-badge">已自动保存</span>
           </div>

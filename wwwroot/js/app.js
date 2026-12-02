@@ -5752,6 +5752,12 @@
     updateDailyProgressBadges();
     if (streakEl) streakEl.textContent = `${state.stats?.streakDays || 0} 天`;
 
+    const progressPill = document.getElementById("btn-sb-progress-pill");
+    if (progressPill) {
+      const stToday = getDailyProgressStats("all");
+      progressPill.setAttribute("data-sb-tip", `今日进度 ${stToday.taughtToday} / ${stToday.goal} · 已连胜 ${state.stats?.streakDays || 0} 天`);
+    }
+
     const hasKey = !!(state.settings?.api?.apiKey || "").trim();
     const isLocal = /localhost|127\.0\.0\.1/i.test(state.settings?.api?.baseUrl || "");
     let st = state.lastApiStatus;
@@ -5909,7 +5915,7 @@
       }
     });
 
-    // Collapsible Settings Sidebar (persisted in localStorage)
+    // Collapsible Material 3 Settings Sidebar (persisted in localStorage)
     const applySidebarCollapsed = (collapsed) => {
       const modal = document.getElementById("settings-modal");
       const btn = document.getElementById("btn-toggle-sidebar");
@@ -5918,7 +5924,7 @@
       modal?.classList.toggle("sidebar-collapsed", collapsed);
       iconCol?.classList.toggle("hidden", collapsed);
       iconExp?.classList.toggle("hidden", !collapsed);
-      if (btn) btn.title = collapsed ? "展开侧栏" : "收起侧栏";
+      if (btn) btn.setAttribute("data-sb-tip", collapsed ? "展开导航" : "收起导航");
     };
     try {
       applySidebarCollapsed(localStorage.getItem("harumate_sidebar_collapsed") === "1");
@@ -5929,6 +5935,20 @@
       const next = !modal?.classList.contains("sidebar-collapsed");
       applySidebarCollapsed(next);
       try { localStorage.setItem("harumate_sidebar_collapsed", next ? "1" : "0"); } catch {}
+    });
+
+    document.getElementById("btn-sb-theme")?.addEventListener("click", () => {
+      const curResolved = resolveEffectiveTheme(state.settings.uiTheme);
+      state.settings.uiTheme = curResolved === "dark" ? "light" : "dark";
+      applyAppearance(state.settings.uiTheme, state.settings.uiBorderColor);
+      autoSaveSettings();
+    });
+    document.getElementById("btn-sb-progress-pill")?.addEventListener("click", () => {
+      switchSettingsTab("words");
+      switchWordsTab("stats");
+    });
+    document.getElementById("btn-sb-about")?.addEventListener("click", () => {
+      switchSettingsTab("data");
     });
 
     document.getElementById("btn-quick-theme")?.addEventListener("click", () => {

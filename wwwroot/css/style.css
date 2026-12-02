@@ -775,17 +775,23 @@ body[data-theme="dark"] .floating-card {
 
 /* Chat, Talk & Translate Panel */
 .chat-panel {
-  width: var(--panel-w, 356px);
+  width: var(--panel-w, 408px);
   height: var(--panel-h, 432px);
+}
+
+.chat-card-header {
+  gap: 8px;
+  padding: 10px 12px;
 }
 
 .chat-mode-switch {
   display: flex;
-  gap: 3px;
+  gap: 2px;
   background: var(--bg-app);
   border: 1px solid var(--border-subtle);
   padding: 3px;
   border-radius: 9px;
+  flex-shrink: 0;
 }
 
 .mode-btn {
@@ -799,6 +805,8 @@ body[data-theme="dark"] .floating-card {
   font-family: inherit;
   color: var(--text-secondary);
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
@@ -877,7 +885,14 @@ body[data-theme="dark"] .floating-card {
 .header-right-tools {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.header-right-tools .icon-mini-btn,
+.header-right-tools .close-btn {
+  flex-shrink: 0;
 }
 
 .level-pill, .time-pill {
@@ -885,6 +900,8 @@ body[data-theme="dark"] .floating-card {
   font-weight: 700;
   padding: 2px 7px;
   border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -5719,51 +5736,139 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 6px;
-  padding: 20px 14px;
+  gap: 10px;
+  padding: 20px 16px 16px;
   border-radius: 14px;
   border: 1.5px dashed var(--border-subtle);
   background: var(--bg-soft);
-  cursor: pointer;
   transition: all 0.16s ease;
 }
 
-.ui-scan-dropzone:hover,
 .ui-scan-dropzone.drag-over {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
 
-.ui-scan-icon {
-  font-size: 28px;
-  line-height: 1;
+.ui-scan-icon-box {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .ui-scan-title {
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 800;
   color: var(--text-primary);
 }
 
-.ui-scan-sub {
-  font-size: 11.5px;
-  color: var(--text-muted);
-  line-height: 1.45;
-  max-width: 280px;
+.ui-scan-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
 }
 
-.ui-scan-sub kbd {
+.ui-scan-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.ui-scan-step-num {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.ui-scan-step kbd,
+.ui-scan-tip-inline kbd {
   padding: 1px 5px;
   border-radius: 4px;
-  background: var(--bg-card);
+  background: var(--bg-soft);
   border: 1px solid var(--border-subtle);
   font-size: 10.5px;
   font-weight: 700;
   color: var(--text-primary);
+  white-space: nowrap;
 }
 
-.ui-scan-actions {
-  margin-top: 4px;
+.ui-scan-btn-row {
+  width: 100%;
+  margin-top: 2px;
+}
+
+.ui-scan-paste-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 14px;
+  font-size: 12.5px;
+}
+
+.ui-scan-paste-hint {
+  font-size: 11.5px;
+  color: #D97706;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 8px;
+  padding: 6px 10px;
+  line-height: 1.4;
+  width: 100%;
+}
+
+.ui-scan-secondary-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  flex-wrap: wrap;
+}
+
+.ui-scan-file-link {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ui-scan-file-link:hover {
+  color: var(--accent);
+}
+
+.ui-scan-sep {
+  opacity: 0.45;
 }
 
 .ui-scan-loading {

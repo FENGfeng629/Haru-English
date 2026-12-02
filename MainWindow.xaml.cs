@@ -1807,6 +1807,65 @@ public partial class MainWindow : Window
                 return await _ai.TranslateAsync(settings.Api, text, settings.EnglishLevel);
             }
 
+            case "readClipboardImage":
+            {
+                return await Dispatcher.InvokeAsync(() =>
+                {
+                    try
+                    {
+                        if (!System.Windows.Clipboard.ContainsImage())
+                        {
+                            return new JsonObject
+                            {
+                                ["ok"] = false,
+                                ["empty"] = true,
+                                ["error"] = "剪贴板中暂无图片"
+                            };
+                        }
+
+                        var bmp = System.Windows.Clipboard.GetImage();
+                        if (bmp == null)
+                        {
+                            return new JsonObject
+                            {
+                                ["ok"] = false,
+                                ["empty"] = true,
+                                ["error"] = "无法读取剪贴板图片"
+                            };
+                        }
+
+                        System.Windows.Media.Imaging.BitmapSource source = bmp;
+                        const double maxDim = 1440.0;
+                        if (source.PixelWidth > maxDim || source.PixelHeight > maxDim)
+                        {
+                            double scale = maxDim / Math.Max(source.PixelWidth, source.PixelHeight);
+                            source = new System.Windows.Media.Imaging.TransformedBitmap(
+                                source,
+                                new System.Windows.Media.ScaleTransform(scale, scale));
+                        }
+
+                        var encoder = new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = 88 };
+                        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(source));
+                        using var ms = new MemoryStream();
+                        encoder.Save(ms);
+                        var base64 = Convert.ToBase64String(ms.ToArray());
+                        return new JsonObject
+                        {
+                            ["ok"] = true,
+                            ["dataUrl"] = $"data:image/jpeg;base64,{base64}"
+                        };
+                    }
+                    catch (Exception ex)
+                    {
+                        return new JsonObject
+                        {
+                            ["ok"] = false,
+                            ["error"] = $"读取剪贴板图片失败：{ex.Message}"
+                        };
+                    }
+                });
+            }
+
             case "aiAnalyzeUiScreenshot":
             {
                 var settings = _storage.LoadSettings();

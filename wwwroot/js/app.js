@@ -548,7 +548,7 @@
     const s = scaleOverride != null ? scaleOverride : getActiveScale();
     const numS = Number(s) || 1.0;
     const { height: petH } = getPetDimensions(numS);
-    const panelW = Math.round(Math.max(324, Math.min(400, 324 + (numS - 0.55) * 76)));
+    const panelW = Math.round(Math.max(400, Math.min(420, 400 + (numS - 0.55) * 28)));
     const panelH = Math.round(Math.max(400, Math.min(520, petH * 0.98)));
     const bubbleW = Math.round(Math.max(246, Math.min(320, 250 + (numS - 0.55) * 68)));
     return { panelW, panelH, bubbleW };
@@ -1566,17 +1566,20 @@
       }
     });
 
-    // Screenshot UI Scan triggers
+    // Screenshot UI Scan triggers (Clipboard-first, zero disk files!)
     document.getElementById("chat-scan-btn")?.addEventListener("click", () => {
       setChatMode("scan");
     });
     const scanDropzone = document.getElementById("ui-scan-dropzone");
     const scanFileInput = document.getElementById("scan-img-input");
+    document.getElementById("btn-scan-paste")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      pasteClipboardImageForScan();
+    });
     document.getElementById("btn-scan-pick")?.addEventListener("click", (e) => {
       e.stopPropagation();
       scanFileInput?.click();
     });
-    scanDropzone?.addEventListener("click", () => scanFileInput?.click());
     scanDropzone?.addEventListener("dragover", (e) => {
       e.preventDefault();
       scanDropzone.classList.add("drag-over");
@@ -4502,6 +4505,8 @@
     state.uiScan.busy = false;
     document.getElementById("ui-scan-dropzone")?.classList.remove("hidden");
     document.getElementById("ui-scan-loading")?.classList.add("hidden");
+    const hintEl = document.getElementById("ui-scan-paste-hint");
+    if (hintEl) { hintEl.classList.add("hidden"); hintEl.textContent = ""; }
     const resEl = document.getElementById("ui-scan-result");
     if (resEl) {
       resEl.classList.add("hidden");
@@ -4509,8 +4514,64 @@
     }
   }
 
+  function showUiScanPasteHint(msg) {
+    const hintEl = document.getElementById("ui-scan-paste-hint");
+    if (!hintEl) return;
+    hintEl.textContent = msg;
+    hintEl.classList.remove("hidden");
+  }
+
+  async function pasteClipboardImageForScan() {
+    if (state.uiScan.busy) return;
+    const hintEl = document.getElementById("ui-scan-paste-hint");
+    if (hintEl) hintEl.classList.add("hidden");
+
+    // 1. Prefer native WPF host clipboard bridge (zero permission prompt, supports Win+Shift+S DIB directly)
+    try {
+      const hostRes = await HostBridge.rpc("readClipboardImage", {});
+      if (hostRes?.ok && hostRes.dataUrl) {
+        await analyzeUiScreenshotDataUrl(hostRes.dataUrl);
+        return;
+      }
+      if (hostRes?.empty) {
+        showUiScanPasteHint("剪贴板里还没有截图哦！先按 Win + Shift + S 框选目标软件界面，再点这里或按 Ctrl + V。");
+        return;
+      }
+    } catch {}
+
+    // 2. Fallback to browser Clipboard API if host bridge unavailable
+    if (navigator.clipboard && typeof navigator.clipboard.read === "function") {
+      try {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const imgType = item.types.find((t) => t.startsWith("image/"));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            if (blob) {
+              await analyzeUiScreenshotFile(blob);
+              return;
+            }
+          }
+        }
+        showUiScanPasteHint("剪贴板里还没有截图哦！先按 Win + Shift + S 框选目标软件界面，再点这里或按 Ctrl + V。");
+        return;
+      } catch {}
+    }
+    showUiScanPasteHint("未能读取剪贴板图片，请直接按 Ctrl + V 粘贴截图，或拖放图片到此处。");
+  }
+
   async function analyzeUiScreenshotFile(file) {
-    if (!file || !file.type.startsWith("image/") || state.uiScan.busy) return;
+    if (!file || (file.type && !file.type.startsWith("image/")) || state.uiScan.busy) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 1440, 0.88);
+      await analyzeUiScreenshotDataUrl(dataUrl);
+    } catch (err) {
+      showUiScanPasteHint(`图片读取失败：${err?.message || String(err)}`);
+    }
+  }
+
+  async function analyzeUiScreenshotDataUrl(dataUrl) {
+    if (!dataUrl || state.uiScan.busy) return;
     state.uiScan.busy = true;
     const dropzone = document.getElementById("ui-scan-dropzone");
     const loadingEl = document.getElementById("ui-scan-loading");
@@ -4518,7 +4579,6 @@
     const resEl = document.getElementById("ui-scan-result");
 
     try {
-      const dataUrl = await compressImageFileToDataUrl(file, 1440, 0.88);
       state.uiScan.lastImage = dataUrl;
       dropzone?.classList.add("hidden");
       resEl?.classList.add("hidden");

@@ -128,7 +128,7 @@
 
       <!-- Floating English Chat (Vision), Translate & Voice Call Panel (Modern AI Layout) -->
       <div id="chat-panel" class="floating-card chat-panel hidden hit-zone">
-        <div class="card-header">
+        <div class="card-header chat-card-header">
           <div class="chat-mode-switch">
             <button class="mode-btn active" data-chat-mode="chat">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
@@ -136,16 +136,15 @@
             </button>
             <button class="mode-btn" data-chat-mode="translate">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
-              <span>Translate</span>
+              <span>翻译</span>
             </button>
             <button class="mode-btn" data-chat-mode="scan" title="截图识别软件界面英文按钮与功能 (Alt+S)">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
-              <span>识界面</span>
+              <span>识图</span>
             </button>
           </div>
           <div class="header-right-tools">
             <span id="chat-level-pill" class="level-pill" title="当前英语水平">B1</span>
-            <span id="chat-progress-pill" class="time-pill" title="今日已完成词数">0/10 词</span>
             <button id="chat-clear-btn" class="icon-mini-btn" title="清空对话">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
             </button>
@@ -157,17 +156,39 @@
 
         <div id="chat-messages" class="chat-messages"></div>
 
-        <!-- Screenshot UI Button Scanner Stage (📷 截图识界面) -->
+        <!-- Screenshot UI Button Scanner Stage (免存图 · 剪贴板识界面) -->
         <div id="ui-scan-stage" class="ui-scan-stage hidden">
           <div id="ui-scan-dropzone" class="ui-scan-dropzone" tabindex="0">
-            <div class="ui-scan-icon">📷</div>
-            <div class="ui-scan-title">截图识别软件界面按钮</div>
-            <div class="ui-scan-sub">按 <strong>Ctrl+V</strong> 粘贴剪贴板截图、拖放图片到此处，或点击下方选图</div>
+            <div class="ui-scan-icon-box" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 7V5a2 2 0 0 1 2-2h2"/>
+                <path d="M17 3h2a2 2 0 0 1 2 2v2"/>
+                <path d="M21 17v2a2 2 0 0 1-2 2h-2"/>
+                <path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
+                <rect x="8" y="7" width="8" height="10" rx="1.5"/>
+                <path d="M10.5 7V6a1.5 1.5 0 0 1 3 0v1"/>
+                <line x1="10.5" y1="11" x2="13.5" y2="11"/>
+                <line x1="10.5" y1="14" x2="13.5" y2="14"/>
+              </svg>
+            </div>
+            <div class="ui-scan-title">免存图 · 剪贴板识界面</div>
+            <div class="ui-scan-steps">
+              <div class="ui-scan-step"><span class="ui-scan-step-num">1</span><span>按 <kbd>Win + Shift + S</kbd> 框选软件界面（自动入剪贴板，不占硬盘）</span></div>
+              <div class="ui-scan-step"><span class="ui-scan-step-num">2</span><span>按 <kbd>Ctrl + V</kbd> 或点击下方按钮直接粘贴识别</span></div>
+            </div>
             <div class="ui-scan-btn-row">
-              <button type="button" id="btn-scan-pick" class="primary-btn">选择界面截图</button>
+              <button type="button" id="btn-scan-paste" class="primary-btn ui-scan-paste-btn">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+                <span>粘贴剪贴板截图 (Ctrl + V)</span>
+              </button>
               <input id="scan-img-input" type="file" accept="image/*" hidden />
             </div>
-            <div class="ui-scan-tip">快捷键 <kbd>Alt + S</kbd> 随时唤起 · 自动按界面区块生成英汉按钮对照表</div>
+            <div id="ui-scan-paste-hint" class="ui-scan-paste-hint hidden"></div>
+            <div class="ui-scan-secondary-row">
+              <button type="button" id="btn-scan-pick" class="ui-scan-file-link">或从本地选择图片文件</button>
+              <span class="ui-scan-sep">·</span>
+              <span class="ui-scan-tip-inline">支持拖放 / <kbd>Alt + S</kbd></span>
+            </div>
           </div>
 
           <div id="ui-scan-loading" class="ui-scan-loading hidden">
@@ -238,7 +259,10 @@
                 <button type="button" id="chat-img-btn" class="composer-tool-btn" title="上传图片（也支持 Ctrl+V 粘贴截图）">
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
                 </button>
-                <button type="button" id="chat-scan-btn" class="composer-scan-btn" title="截图识界面按钮 (Alt+S)">📷 识界面</button>
+                <button type="button" id="chat-scan-btn" class="composer-scan-btn" title="免存图剪贴板识界面 (Alt+S)">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
+                  <span>识图</span>
+                </button>
                 <input id="chat-img-input" type="file" accept="image/*" hidden />
               </div>
               <div class="composer-right-tools">

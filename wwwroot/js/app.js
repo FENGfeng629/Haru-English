@@ -2358,52 +2358,34 @@
     scheduleMiniIdleAutoFade();
   }
 
-  function triggerIdleMiniBubble() {
+  function triggerIdleProactiveQuiz() {
     if (Date.now() < (state.idleSnoozeUntil || 0)) return;
-    ensureDailyActivePool(true);
-    const activeBook = state.settings?.quizPackId || "all";
-    const now = Date.now();
-    const ONE_DAY = 24 * 60 * 60 * 1000;
-    const { map } = buildAllEntriesIndex();
+    ensureDailyActivePool(false);
+    const activeBook = syncQuizBookButtons(resolveActiveQuizBook());
+    const { byBook } = buildAllEntriesIndex(true);
 
-    // Mode A: Anti-forgetting light check (learned word reviewed >= 1 day ago)
-    const oldLearned = Object.values(state.vocabProgress?.items || [])
-      .filter((p) => {
-        if (!p || (p.status !== "learning" && p.status !== "reviewing")) return false;
-        const entry = map.get(p.key);
-        if (!entry) return false;
-        if (activeBook !== "all" && activeBook !== "weak" && entry.bookId !== activeBook) return false;
-        const lastMs = p.lastReviewedAt ? Date.parse(p.lastReviewedAt) : 0;
-        return (lastMs > 0 && now - lastMs >= ONE_DAY) || ((Number(p.nextReviewAt) || 0) > 0 && Number(p.nextReviewAt) <= now);
-      });
-
-    if (oldLearned.length > 0) {
-      const pick = oldLearned[Math.floor(Math.random() * oldLearned.length)];
-      const entry = map.get(pick.key);
-      if (entry) {
-        const sc = entry.shortcut ? ` <kbd class="word-kbd">${escapeHtml(entry.shortcut)}</kbd>` : "";
-        showMiniIdleBubble(
-          `🧠 还记得 <strong>${escapeHtml(entry.word)}</strong>${sc} 的功能/释义吗？（点击作答）`,
-          () => startSingleWordQuiz(entry)
-        );
-        return;
-      }
+    // 1. Directly quiz due review words first, then any already-learned words in activeBook, then mistakes
+    let pool = collectDueReviewItems(activeBook, false);
+    if (pool.length === 0) {
+      pool = collectDueReviewItems(activeBook, true);
+    }
+    if (pool.length === 0) {
+      pool = collectMistakeItems();
     }
 
-    // Mode B: Light teaching tip from today's unseen or active words
-    const unseen = collectUnseenDailyItems(activeBook);
-    const candidates = unseen.length > 0 ? unseen : collectDueReviewItems(activeBook, true);
-    if (!candidates.length) return;
-    const item = candidates[Math.floor(Math.random() * Math.min(candidates.length, 5))];
-    const isSoft = item.bookId === "blender" || item.bookId === "antigravity";
-    const bookTag = item.bookId === "blender" ? "Blender" : item.bookId === "antigravity" ? "Antigravity" : "";
-    const sc = item.shortcut ? ` [${escapeHtml(item.shortcut)}]` : "";
-    const shortMeaning = (item.meaning || "").slice(0, 20);
-    const html = isSoft
-      ? `💡 <strong>${bookTag} · ${escapeHtml(item.word)}</strong>${sc} = ${escapeHtml(shortMeaning)}（点击查看详情）`
-      : `📖 <strong>${escapeHtml(item.word)}</strong> — ${escapeHtml(shortMeaning)}（点我看例句）`;
+    if (pool.length > 0) {
+      const questions = pool.slice(0, 4);
+      syncQuizModeTabs("review");
+      launchQuizSession(questions, activeBook, byBook.all, { isAntiForget: true });
+      return;
+    }
 
-    showMiniIdleBubble(html, () => startWordQuiz(activeBook === "weak", false, activeBook));
+    // 2. If user hasn't learned any words yet, directly open today's word list for quick study
+    startWordQuiz(false, false, activeBook);
+  }
+
+  function triggerIdleMiniBubble() {
+    triggerIdleProactiveQuiz();
   }
 
   function startSingleWordQuiz(entry) {

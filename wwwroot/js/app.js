@@ -2723,7 +2723,7 @@
     const titleEl = document.getElementById("quiz-card-title");
     if (!body) return;
     syncQuizModeTabs("atlas");
-    toggleHeaderRestudy(false);
+    document.getElementById("btn-header-restudy")?.classList.add("hidden");
     if (titleEl) titleEl.textContent = "场景图鉴";
 
     const { grouped, books, allPool } = getAtlasGroupedByBook();
@@ -2932,7 +2932,7 @@
   function renderBlackboardClassroom() {
     const body = document.getElementById("quiz-body");
     if (!body) return;
-    toggleHeaderRestudy(false);
+    document.getElementById("btn-header-restudy")?.classList.add("hidden");
 
     const { chapters, allPool, bookId, showBookPills, books } = getBlackboardChapters();
     if (!chapters.length) {

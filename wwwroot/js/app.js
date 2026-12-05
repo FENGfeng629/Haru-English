@@ -53,8 +53,20 @@
     miniIdleTimer: null,
     miniIdleHovered: false,
     idleSnoozeUntil: 0,
-    quizTrack: "learn", // learn | review
+    quizTrack: "learn", // learn | review | atlas
     quiz: null,
+    blackboard: {
+      active: false,
+      book: "blender",
+      section: "",
+      pageIndex: 0,
+      pageSize: 2,
+      width: 760,
+      height: 520,
+      lecturing: false,
+      lectureSeq: 0,
+      savedPetPos: null
+    },
     currentActionWord: null,
     petPos: { x: 0, y: 0 },
   };
@@ -184,11 +196,22 @@
 
     // Initialize Live2D Haru (measures full-body proportions)
     await HaruPet.init(state.settings.modelUrl, state.settings.petScale);
+    HaruPet.setStrictMode(state.settings.correctionStyle === "strict");
     // Re-sync position & tight window bounds with exact measured full-body canvas size
     setPetPosition(state.petPos.x, state.petPos.y, false);
-    HaruPet.onBodyTap((_zone, reaction) => {
+    HaruPet.onBodyTap((_zone, reaction, strikeInfo) => {
       markUserInteraction();
-      showBubble(reaction.en, reaction.zh, { badge: "Haru", speak: state.settings.autoSpeak });
+      if (strikeInfo?.isPrivacy) {
+        const badge = strikeInfo.furious
+          ? "💢 Haru 生气啦"
+          : (strikeInfo.inCooldown ? "😤 冷却中" : "⚠️ 请专心学习");
+        showBubble(reaction.en, reaction.zh, { badge, speak: false, duration: 7500 });
+        if (state.settings.autoSpeak && reaction.zh) {
+          VoiceEngine.speak(reaction.zh, state.settings.voice);
+        }
+      } else {
+        showBubble(reaction.en, reaction.zh, { badge: "Haru", speak: state.settings.autoSpeak });
+      }
     });
 
     // Global desktop eye-tracking
@@ -263,6 +286,7 @@
         const posReset = next.petX < 0 && next.petY < 0;
         const quizPackChanged = (prevSettings.quizPackId || "all") !== (next.quizPackId || "all");
         state.settings = next;
+        HaruPet.setStrictMode(next.correctionStyle === "strict");
         applyAppearance(next.uiTheme, next.uiBorderColor);
         applyEnabledBooksVisibility();
         updateChatHeaderBadges();
@@ -756,11 +780,12 @@
         minY = Math.min(minY, petY - 82);
       }
 
-      // 3. Floating panel beside pet (coordinated with Haru's height & scale => zero resize jitter when switching!)
+      // 3. Floating panel beside pet (coordinated with Haru's height & scale, or Blackboard Classroom size)
       if (state.activePanel) {
+        const isBlackboard = state.activePanel === "quiz" && state.blackboard?.active;
         const { panelW: basePanelW, panelH: basePanelH } = getPanelMetrics(activeScale);
-        const panelW = basePanelW + 18;
-        const panelH = Math.max(basePanelH, 428) + 22;
+        const panelW = isBlackboard ? (state.blackboard.width + 20) : (basePanelW + 18);
+        const panelH = isBlackboard ? (state.blackboard.height + 24) : (Math.max(basePanelH, 428) + 22);
         if (openRight) {
           maxX = Math.max(maxX, petX + petW + dockW + panelW + 8);
         } else if (flipLeft) {
@@ -1378,6 +1403,9 @@
     if (scanStage) scanStage.scrollTop = 0;
     const actGrid = document.getElementById("actions-grid");
     if (actGrid) actGrid.scrollTop = 0;
+    if (!skipSync && state.blackboard?.active) {
+      exitBlackboardMode(true);
+    }
     if (!skipSync) {
       state.quiz = null;
     }
@@ -2663,16 +2691,425 @@
     renderQuizQuestion();
   }
 
+  // ==================== QUIZ SCENE ATLAS + BLACKBOARD CLASSROOM ENGINE ====================
+  const ATLAS_BOOK_ORDER = ["blender", "antigravity", "dev_compiler", "custom"];
+  const ATLAS_BOOK_LABELS = {
+    blender: "🎨 Blender 3D",
+    antigravity: "🤖 Antigravity",
+    dev_compiler: "💻 编程与编译",
+    custom: "📷 截图识图"
+  };
+
+  function getAtlasGroupedByBook() {
+    const { byBook } = buildAllEntriesIndex(true);
+    const grouped = {};
+    (byBook.all || []).forEach((entry) => {
+      if (!entry.uiSection) return;
+      const bKey = ATLAS_BOOK_ORDER.includes(entry.bookId) ? entry.bookId : "custom";
+      if (!grouped[bKey]) grouped[bKey] = new Map();
+      if (!grouped[bKey].has(entry.uiSection)) grouped[bKey].set(entry.uiSection, []);
+      grouped[bKey].get(entry.uiSection).push(entry);
+    });
+    const books = ATLAS_BOOK_ORDER.filter((b) => grouped[b] && grouped[b].size > 0);
+    return { grouped, books, allPool: byBook.all || [] };
+  }
+
+  function renderQuizAtlasStage(preferredBook = null) {
+    const body = document.getElementById("quiz-body");
+    const prog = document.getElementById("quiz-progress-text");
+    const titleEl = document.getElementById("quiz-card-title");
+    if (!body) return;
+    syncQuizModeTabs("atlas");
+    toggleHeaderRestudy(false);
+    if (titleEl) titleEl.textContent = "场景图鉴";
+
+    const { grouped, books, allPool } = getAtlasGroupedByBook();
+    if (!books.length) {
+      body.innerHTML = `<div class="empty-state">暂无界面分区词条，可通过「识图」或设置中的词库中心导入。</div>`;
+      return;
+    }
+
+    if (preferredBook && books.includes(preferredBook)) state.blackboard.book = preferredBook;
+    if (!books.includes(state.blackboard.book)) state.blackboard.book = books[0];
+    const secMap = grouped[state.blackboard.book];
+    const secNames = Array.from(secMap.keys());
+    if (!secNames.includes(state.blackboard.section)) state.blackboard.section = secNames[0];
+    const items = secMap.get(state.blackboard.section) || [];
+    if (prog) prog.textContent = `${state.blackboard.section} · 共 ${items.length} 项`;
+
+    body.innerHTML = `
+      <div class="q-atlas-wrap">
+        <div class="q-atlas-pills">
+          ${books.map((b) => `<button type="button" class="q-atlas-pill ${b === state.blackboard.book ? "active" : ""}" data-qa-book="${b}">${escapeHtml(ATLAS_BOOK_LABELS[b] || b)}</button>`).join("")}
+        </div>
+        <div class="q-atlas-sec-strip">
+          ${secNames.map((s) => `<button type="button" class="q-atlas-sec-pill ${s === state.blackboard.section ? "active" : ""}" data-qa-sec="${escapeHtml(s)}">${escapeHtml(s)} (${secMap.get(s).length})</button>`).join("")}
+        </div>
+        <div class="q-atlas-list">
+          ${items.map((it) => `
+            <div class="q-atlas-row">
+              <div class="atlas-item-main">
+                <div class="atlas-item-head">
+                  <span class="atlas-item-word">${escapeHtml(it.word)}</span>
+                  ${it.shortcut ? `<kbd class="atlas-item-kbd">${escapeHtml(it.shortcut)}</kbd>` : ""}
+                </div>
+                <div class="atlas-item-meaning">${escapeHtml(it.meaning)}</div>
+              </div>
+              <button type="button" class="atlas-item-speak" data-qa-speak="${escapeHtml(it.word)}" title="朗读">🔊</button>
+            </div>
+          `).join("")}
+        </div>
+        <div class="q-atlas-footer">
+          <button type="button" id="btn-qa-quiz-sec" class="primary-btn">🎯 测验本界面 (${Math.min(items.length, 15)})</button>
+          <button type="button" id="btn-qa-open-bb" class="secondary-btn">⤢ 上黑板开讲</button>
+        </div>
+      </div>
+    `;
+
+    body.querySelectorAll("[data-qa-book]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.blackboard.book = b.dataset.qaBook;
+        state.blackboard.section = "";
+        renderQuizAtlasStage();
+      });
+    });
+    body.querySelectorAll("[data-qa-sec]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.blackboard.section = b.dataset.qaSec;
+        renderQuizAtlasStage();
+      });
+    });
+    body.querySelectorAll("[data-qa-speak]").forEach((b) => {
+      b.addEventListener("click", () => speakWithButtonFeedback(b, b.dataset.qaSpeak));
+    });
+    document.getElementById("btn-qa-quiz-sec")?.addEventListener("click", () => {
+      launchQuizSession(items.slice(0, 15), state.blackboard.book, allPool, { isWarmup: false });
+    });
+    document.getElementById("btn-qa-open-bb")?.addEventListener("click", () => enterBlackboardMode());
+  }
+
+  function stopBlackboardLecture() {
+    state.blackboard.lectureSeq++;
+    state.blackboard.lecturing = false;
+    VoiceEngine.stopSpeaking(true);
+    document.querySelectorAll(".bb-chalk-card.bb-card-speaking").forEach((el) => el.classList.remove("bb-card-speaking"));
+    const lecBtn = document.getElementById("bb-lecture");
+    if (lecBtn) {
+      lecBtn.classList.remove("lecturing");
+      lecBtn.textContent = "🔊 Haru 开讲";
+    }
+  }
+
+  function updateBlackboardToggleButton() {
+    const btn = document.getElementById("btn-quiz-blackboard");
+    if (!btn) return;
+    const isBb = !!state.blackboard.active;
+    const ic = btn.querySelector(".bb-toggle-icon");
+    const tx = btn.querySelector(".bb-toggle-text");
+    if (ic) ic.textContent = isBb ? "⤡" : "⤢";
+    if (tx) tx.textContent = isBb ? "收回小窗" : "黑板讲课";
+    btn.title = isBb ? "退出黑板模式，收回小窗" : "放大进入黑板讲课模式";
+  }
+
+  function enterBlackboardMode() {
+    if (state.blackboard.active) return;
+    const activeScale = getActiveScale();
+    const { width: petW, height: petH } = getPetDimensions(activeScale);
+    const { dockW } = getDockMetrics(activeScale);
+    const workW = state.workArea.width;
+    const workH = state.workArea.height;
+
+    // Save Haru's original position so exiting blackboard smoothly restores her spot
+    state.blackboard.savedPetPos = { x: state.petPos.x, y: state.petPos.y };
+
+    // Calculate responsive classroom blackboard size leaving generous room for Haru beside the board
+    const bbW = Math.round(Math.max(560, Math.min(760, workW - petW - dockW - 88)));
+    const bbH = Math.round(Math.max(430, Math.min(520, workH - 76)));
+    state.blackboard.width = bbW;
+    state.blackboard.height = bbH;
+    state.blackboard.active = true;
+    state.blackboard.pageIndex = 0;
+
+    document.documentElement.style.setProperty("--bb-w", `${bbW}px`);
+    document.documentElement.style.setProperty("--bb-h", `${bbH}px`);
+    document.getElementById("quiz-panel")?.classList.add("blackboard-mode");
+    updateBlackboardToggleButton();
+
+    // Smoothly position Haru beside the blackboard (prefer right side; auto-flip left if right lacks space)
+    const gap = 18;
+    const totalW = bbW + gap + petW + dockW;
+    const classroomLeft = Math.max(20, Math.round((workW - totalW) / 2));
+    const rightSpaceOk = (classroomLeft + bbW + gap + petW + dockW) <= (workW - 16);
+    const targetPetX = rightSpaceOk
+      ? Math.round(classroomLeft + bbW + gap)
+      : Math.max(20, Math.round(classroomLeft));
+    const targetPetY = Math.max(24, Math.min(workH - petH - 22, Math.round((workH - Math.max(bbH, petH)) / 2 + Math.max(0, bbH - petH))));
+
+    // Ensure panel opens on the correct side of Haru (left of Haru when Haru is on the right)
+    const anchor = document.getElementById("pet-anchor");
+    if (anchor) {
+      anchor.classList.toggle("open-right", !rightSpaceOk);
+      anchor.classList.remove("flip-left");
+    }
+
+    setPetPosition(targetPetX, targetPetY, false);
+    HaruPet.performAction("lecture");
+    renderBlackboardClassroom();
+  }
+
+  function exitBlackboardMode(skipRerender = false) {
+    if (!state.blackboard.active) return;
+    stopBlackboardLecture();
+    state.blackboard.active = false;
+    document.getElementById("quiz-panel")?.classList.remove("blackboard-mode");
+    updateBlackboardToggleButton();
+
+    // Restore Haru's original desktop position
+    if (state.blackboard.savedPetPos) {
+      const { x, y } = state.blackboard.savedPetPos;
+      state.blackboard.savedPetPos = null;
+      setPetPosition(x, y, false);
+    } else {
+      syncWindowBounds(true);
+    }
+
+    if (!skipRerender && state.activePanel === "quiz") {
+      const curBook = resolveActiveQuizBook();
+      if (state.quizTrack === "atlas") renderQuizAtlasStage(curBook);
+      else if (state.quizTrack === "review") startReviewMode(curBook);
+      else startWordQuiz(false, false, curBook);
+    }
+  }
+
+  function getBlackboardChapters() {
+    const { grouped, books, allPool } = getAtlasGroupedByBook();
+    if (state.quizTrack === "atlas") {
+      if (!books.includes(state.blackboard.book)) state.blackboard.book = books[0] || "blender";
+      const secMap = grouped[state.blackboard.book] || new Map();
+      const chapters = Array.from(secMap.entries()).map(([name, items]) => ({ name, items }));
+      return { chapters, allPool, bookId: state.blackboard.book, showBookPills: true, books };
+    }
+    if (state.quizTrack === "review") {
+      const mistakes = getMistakeEntries();
+      const chapters = [];
+      if (mistakes.length) chapters.push({ name: "错题专攻", items: mistakes });
+      const logs = state.dailyStudyLogs || {};
+      Object.keys(logs).sort().reverse().slice(0, 7).forEach((dKey) => {
+        const ids = new Set(logs[dKey] || []);
+        const dayItems = allPool.filter((e) => ids.has(e.id) || ids.has((e.word || "").toLowerCase()));
+        if (dayItems.length) chapters.push({ name: `${dKey.slice(5)} 学习记录`, items: dayItems });
+      });
+      if (!chapters.length) chapters.push({ name: "复习精选", items: allPool.slice(0, 12) });
+      return { chapters, allPool, bookId: resolveActiveQuizBook(), showBookPills: false, books };
+    }
+    // Default: "learn" (今日词单 batches)
+    const curBook = resolveActiveQuizBook();
+    const { batches } = ensureTodayBatch(curBook);
+    const chapters = (batches || []).map((batch, i) => ({
+      name: `第 ${i + 1} 批词单`,
+      items: batch
+    }));
+    if (!chapters.length) {
+      const bookItems = allPool.filter((e) => e.bookId === curBook).slice(0, 10);
+      chapters.push({ name: "今日精选", items: bookItems });
+    }
+    return { chapters, allPool, bookId: curBook, showBookPills: false, books };
+  }
+
+  function renderBlackboardClassroom() {
+    const body = document.getElementById("quiz-body");
+    const titleEl = document.getElementById("quiz-card-title");
+    const progEl = document.getElementById("quiz-progress-text");
+    if (!body) return;
+    toggleHeaderRestudy(false);
+    if (titleEl) titleEl.textContent = "Haru 黑板课堂";
+
+    const { chapters, allPool, bookId, showBookPills, books } = getBlackboardChapters();
+    if (!chapters.length) {
+      body.innerHTML = `<div class="empty-state" style="color:#F8FAF5">当前暂无可讲授词条。</div>`;
+      return;
+    }
+
+    let activeChapter = chapters.find((c) => c.name === state.blackboard.section) || chapters[0];
+    state.blackboard.section = activeChapter.name;
+    const items = activeChapter.items || [];
+    const pageSize = state.blackboard.pageSize || 2;
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+    state.blackboard.pageIndex = Math.max(0, Math.min(state.blackboard.pageIndex, totalPages - 1));
+    const startIdx = state.blackboard.pageIndex * pageSize;
+    const slice = items.slice(startIdx, startIdx + pageSize);
+
+    if (progEl) progEl.textContent = `${activeChapter.name} · 第 ${state.blackboard.pageIndex + 1}/${totalPages} 板`;
+
+    const bookPillsHtml = showBookPills
+      ? `<div class="q-atlas-pills" style="margin-bottom:4px;">
+           ${books.map((b) => `<button type="button" class="bb-sec-btn ${b === state.blackboard.book ? "active" : ""}" style="width:auto;padding:4px 8px;font-size:11px;" data-bb-book="${b}">${escapeHtml(ATLAS_BOOK_LABELS[b] || b)}</button>`).join("")}
+         </div>`
+      : "";
+
+    body.innerHTML = `
+      <div class="bb-classroom">
+        <aside class="bb-sidebar">
+          <div class="bb-sidebar-title">📚 课堂章节目录</div>
+          ${bookPillsHtml}
+          <div class="bb-sec-list">
+            ${chapters.map((ch) => `
+              <button type="button" class="bb-sec-btn ${ch.name === activeChapter.name ? "active" : ""}" data-bb-sec="${escapeHtml(ch.name)}">
+                <span>${escapeHtml(ch.name)}</span>
+                <span class="bb-sec-cnt">${ch.items.length}</span>
+              </button>
+            `).join("")}
+          </div>
+        </aside>
+        <section class="bb-stage">
+          <div class="bb-stage-head">
+            <div class="bb-stage-title">✎ ${escapeHtml(activeChapter.name)}</div>
+            <span class="bb-stage-page">第 ${state.blackboard.pageIndex + 1} / ${totalPages} 板（共 ${items.length} 条）</span>
+          </div>
+          <div class="bb-chalk-cards">
+            ${slice.map((it, idx) => `
+              <div class="bb-chalk-card" data-bb-card-idx="${idx}">
+                <div class="bb-chalk-top">
+                  <div class="bb-chalk-word-row">
+                    <span class="bb-chalk-word">${escapeHtml(it.word)}</span>
+                    ${it.shortcut ? `<kbd class="bb-chalk-kbd">${escapeHtml(it.shortcut)}</kbd>` : ""}
+                  </div>
+                  <button type="button" class="bb-chalk-speak" data-bb-speak-idx="${idx}" title="朗读这一条">🔊</button>
+                </div>
+                <div class="bb-chalk-meaning">${escapeHtml(it.meaning)}</div>
+                ${it.uiLocation || it.example ? `<div class="bb-chalk-meta">${it.uiLocation ? `📍 ${escapeHtml(it.uiLocation)}` : ""}${it.uiLocation && it.example ? " · " : ""}${it.example ? `例：${escapeHtml(it.example)}` : ""}</div>` : ""}
+              </div>
+            `).join("")}
+          </div>
+          <div class="bb-controls">
+            <button type="button" id="bb-prev" class="bb-ctrl-btn" ${state.blackboard.pageIndex <= 0 ? "disabled" : ""}>← 上一条</button>
+            <button type="button" id="bb-lecture" class="bb-ctrl-btn bb-lecture-btn">🔊 Haru 开讲</button>
+            <button type="button" id="bb-next" class="bb-ctrl-btn" ${state.blackboard.pageIndex >= totalPages - 1 ? "disabled" : ""}>下一条 →</button>
+            <button type="button" id="bb-mini-quiz" class="bb-ctrl-btn bb-quiz-btn">🎯 随堂小测</button>
+          </div>
+        </section>
+      </div>
+    `;
+
+    // Prewarm English + Chinese TTS for the visible slide
+    if (typeof VoiceEngine.prewarm === "function") {
+      VoiceEngine.prewarm(slice.flatMap((it) => [it.word, it.meaning]).filter(Boolean), state.settings.voice);
+    }
+
+    body.querySelectorAll("[data-bb-book]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        stopBlackboardLecture();
+        state.blackboard.book = btn.dataset.bbBook;
+        state.blackboard.section = "";
+        state.blackboard.pageIndex = 0;
+        renderBlackboardClassroom();
+      });
+    });
+    body.querySelectorAll("[data-bb-sec]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        stopBlackboardLecture();
+        state.blackboard.section = btn.dataset.bbSec;
+        state.blackboard.pageIndex = 0;
+        renderBlackboardClassroom();
+      });
+    });
+    body.querySelectorAll("[data-bb-speak-idx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const it = slice[Number(btn.dataset.bbSpeakIdx)];
+        if (it) speakWithButtonFeedback(btn, it.word);
+      });
+    });
+    document.getElementById("bb-prev")?.addEventListener("click", () => {
+      stopBlackboardLecture();
+      if (state.blackboard.pageIndex > 0) {
+        state.blackboard.pageIndex--;
+        renderBlackboardClassroom();
+      }
+    });
+    document.getElementById("bb-next")?.addEventListener("click", () => {
+      stopBlackboardLecture();
+      if (state.blackboard.pageIndex < totalPages - 1) {
+        state.blackboard.pageIndex++;
+        renderBlackboardClassroom();
+      }
+    });
+    document.getElementById("bb-lecture")?.addEventListener("click", () => {
+      toggleBlackboardLecture(slice);
+    });
+    document.getElementById("bb-mini-quiz")?.addEventListener("click", () => {
+      stopBlackboardLecture();
+      launchQuizSession(items.slice(0, 12), bookId, allPool, { isWarmup: false });
+    });
+  }
+
+  async function toggleBlackboardLecture(slideItems) {
+    if (state.blackboard.lecturing) {
+      stopBlackboardLecture();
+      return;
+    }
+    if (!Array.isArray(slideItems) || !slideItems.length) return;
+    const mySeq = ++state.blackboard.lectureSeq;
+    state.blackboard.lecturing = true;
+    const lecBtn = document.getElementById("bb-lecture");
+    if (lecBtn) {
+      lecBtn.classList.add("lecturing");
+      lecBtn.textContent = "⏹ 停止讲解";
+    }
+
+    try {
+      for (let i = 0; i < slideItems.length; i++) {
+        if (state.blackboard.lectureSeq !== mySeq) break;
+        const it = slideItems[i];
+        document.querySelectorAll(".bb-chalk-card").forEach((el) => {
+          el.classList.toggle("bb-card-speaking", Number(el.dataset.bbCardIdx) === i);
+        });
+        HaruPet.performAction("lecture");
+        // 1. Read English term/button with real-time Web Audio lip-sync
+        await VoiceEngine.speak(it.word, state.settings.voice);
+        if (state.blackboard.lectureSeq !== mySeq) break;
+
+        // 2. Read Chinese explanation + shortcut with Chinese neural voice & lip-sync
+        const zhExplain = it.shortcut
+          ? `${it.meaning}，快捷键是 ${it.shortcut.replace(/\+/g, " 加 ")}。`
+          : `${it.meaning}。`;
+        await VoiceEngine.speak(zhExplain, state.settings.voice);
+      }
+    } finally {
+      if (state.blackboard.lectureSeq === mySeq) {
+        state.blackboard.lecturing = false;
+        document.querySelectorAll(".bb-chalk-card.bb-card-speaking").forEach((el) => el.classList.remove("bb-card-speaking"));
+        const btn = document.getElementById("bb-lecture");
+        if (btn) {
+          btn.classList.remove("lecturing");
+          btn.textContent = "🔊 Haru 开讲";
+        }
+      }
+    }
+  }
+
   function setupQuizPanel() {
     document.getElementById("btn-header-restudy")?.addEventListener("click", triggerRestudyCurrentBatch);
+    document.getElementById("btn-quiz-blackboard")?.addEventListener("click", () => {
+      if (state.blackboard.active) exitBlackboardMode(false);
+      else enterBlackboardMode();
+    });
 
     document.querySelectorAll("[data-quiz-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const nextTrack = btn.dataset.quizMode === "review" ? "review" : "learn";
+        stopBlackboardLecture();
+        const raw = btn.dataset.quizMode;
+        const nextTrack = raw === "review" ? "review" : (raw === "atlas" ? "atlas" : "learn");
         syncQuizModeTabs(nextTrack);
         const curBook = resolveActiveQuizBook();
+        if (state.blackboard.active) {
+          state.blackboard.pageIndex = 0;
+          renderBlackboardClassroom();
+          return;
+        }
         if (nextTrack === "review") {
           startReviewMode(curBook);
+        } else if (nextTrack === "atlas") {
+          renderQuizAtlasStage(curBook);
         } else {
           startWordQuiz(false, false, curBook);
         }
@@ -2680,12 +3117,24 @@
     });
 
     document.getElementById("quiz-book-select")?.addEventListener("change", (e) => {
+      stopBlackboardLecture();
       const nextBook = resolveActiveQuizBook(e.target.value);
       state.settings.quizPackId = nextBook;
       syncQuizBookButtons(nextBook);
       HostBridge.rpc("saveSettings", state.settings);
+      if (state.blackboard.active) {
+        if (["blender", "antigravity", "dev_compiler"].includes(nextBook)) {
+          state.blackboard.book = nextBook;
+        }
+        state.blackboard.section = "";
+        state.blackboard.pageIndex = 0;
+        renderBlackboardClassroom();
+        return;
+      }
       if (state.quizTrack === "review") {
         startReviewMode(nextBook);
+      } else if (state.quizTrack === "atlas") {
+        renderQuizAtlasStage(nextBook);
       } else {
         startWordQuiz(false, false, nextBook);
       }
@@ -3881,7 +4330,8 @@
         lastReviewedAt: new Date().toISOString()
       });
       saveVocabProgress();
-      HaruPet.performAction("shake");
+      const isStrict = state.settings?.correctionStyle === "strict";
+      HaruPet.performAction(isStrict ? "strictWarn" : "shake");
 
       // Immediately show correct meaning & example feedback + requeue once at end of this batch
       const requeued = !cur._isRetry;
@@ -3894,6 +4344,7 @@
         wrongBox.innerHTML = `
           <div><strong>${escapeHtml(cur.word)}</strong>${cur.shortcut ? ` <kbd class="word-kbd">${escapeHtml(cur.shortcut)}</kbd>` : ""} — ${escapeHtml(cur.meaning)}</div>
           ${cur.example ? `<div style="margin-top:4px;font-style:italic;color:var(--text-sub);">"${escapeHtml(cur.example)}"</div>` : ""}
+          ${isStrict ? `<div class="quiz-strict-warn">⚠️ 严格导师纠错：这个词条不能再记混了！请立刻盯紧正确答案与用法，本组末尾马上复查。</div>` : ""}
           <div style="margin-top:3px;font-size:11px;color:var(--accent);">${requeued ? "已记入生词本，将在本组末尾再巩固 1 次" : "已记入生词本并安排间隔复习"}</div>
         `;
       }

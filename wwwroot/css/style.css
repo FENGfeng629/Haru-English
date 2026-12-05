@@ -6400,3 +6400,487 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.72; transform: scale(0.95); }
 }
+
+/* ==================== QUIZ SCENE ATLAS + BLACKBOARD CLASSROOM MODE ==================== */
+.quiz-bb-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-soft);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  outline: none;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.quiz-bb-toggle-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Compact Quiz Scene Atlas View */
+.q-atlas-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+
+.q-atlas-pills,
+.q-atlas-sec-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.q-atlas-pill {
+  padding: 3px 9px;
+  border-radius: 99px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-soft);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+.q-atlas-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #FFFFFF;
+}
+
+.q-atlas-sec-pill {
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+.q-atlas-sec-pill.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.q-atlas-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  padding-right: 2px;
+}
+
+.q-atlas-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border-subtle);
+}
+
+.q-atlas-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.q-atlas-footer .primary-btn {
+  flex: 1;
+}
+
+/* ===== BLACKBOARD CLASSROOM MODE (#quiz-panel.blackboard-mode) ===== */
+#quiz-panel.blackboard-mode {
+  width: var(--bb-w, 760px);
+  height: var(--bb-h, 520px);
+  background: radial-gradient(ellipse at 32% 24%, #224C38 0%, #173628 62%, #10271D 100%);
+  border: 8px solid #8A5C3B;
+  border-radius: 14px;
+  box-shadow:
+    inset 0 0 0 2px rgba(62, 36, 18, 0.72),
+    inset 0 14px 36px rgba(0, 0, 0, 0.28),
+    0 24px 60px rgba(0, 0, 0, 0.50);
+  color: #F4F7F2;
+  position: absolute;
+}
+
+#quiz-panel.blackboard-mode::after {
+  /* Bottom wooden chalk tray with white / yellow / blue chalk sticks */
+  content: "";
+  position: absolute;
+  left: 28px;
+  right: 28px;
+  bottom: 0;
+  height: 7px;
+  border-radius: 4px 4px 0 0;
+  background:
+    linear-gradient(90deg,
+      transparent 0%, transparent 12%,
+      #F8FAF5 12%, #F8FAF5 18%,
+      transparent 18%, transparent 21%,
+      #FDE047 21%, #FDE047 26%,
+      transparent 26%, transparent 78%,
+      #7DD3FC 78%, #7DD3FC 83%,
+      transparent 83%, transparent 100%),
+    linear-gradient(180deg, #A4724B 0%, #6D4428 100%);
+  pointer-events: none;
+}
+
+#quiz-panel.blackboard-mode .card-header {
+  background: rgba(12, 30, 22, 0.72);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+#quiz-panel.blackboard-mode .card-title {
+  color: #F8FAF5;
+}
+
+#quiz-panel.blackboard-mode .card-sub {
+  color: rgba(226, 240, 232, 0.72);
+}
+
+#quiz-panel.blackboard-mode .quiz-book-select {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.20);
+  color: #F8FAF5;
+}
+
+#quiz-panel.blackboard-mode .quiz-book-select option {
+  background: #173628;
+  color: #F8FAF5;
+}
+
+#quiz-panel.blackboard-mode .quiz-bb-toggle-btn {
+  background: rgba(253, 224, 71, 0.16);
+  border-color: rgba(253, 224, 71, 0.45);
+  color: #FDE047;
+}
+
+#quiz-panel.blackboard-mode .close-btn {
+  color: rgba(248, 250, 245, 0.8);
+}
+
+#quiz-panel.blackboard-mode .quiz-mode-bar {
+  background: rgba(12, 30, 22, 0.45);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+#quiz-panel.blackboard-mode .quiz-mode-pills {
+  background: rgba(0, 0, 0, 0.24);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+#quiz-panel.blackboard-mode .quiz-mode-pills .seg-pill {
+  color: rgba(240, 248, 244, 0.76);
+}
+
+#quiz-panel.blackboard-mode .quiz-mode-pills .seg-pill.active {
+  background: rgba(253, 224, 71, 0.20);
+  color: #FDE047;
+}
+
+#quiz-panel.blackboard-mode .quiz-body {
+  padding: 12px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.bb-classroom {
+  display: grid;
+  grid-template-columns: 205px 1fr;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+}
+
+.bb-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 10px;
+  border-right: 1px dashed rgba(255, 255, 255, 0.18);
+  min-height: 0;
+}
+
+.bb-sidebar-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: rgba(253, 224, 71, 0.85);
+}
+
+.bb-sec-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.bb-sec-btn {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(0, 0, 0, 0.18);
+  color: rgba(244, 247, 242, 0.85);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.bb-sec-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.bb-sec-btn.active {
+  background: rgba(253, 224, 71, 0.16);
+  border-color: rgba(253, 224, 71, 0.52);
+  color: #FDE047;
+}
+
+.bb-sec-cnt {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #F8FAF5;
+  flex-shrink: 0;
+}
+
+.bb-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.bb-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bb-stage-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #FDE047;
+  letter-spacing: 0.3px;
+}
+
+.bb-stage-page {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: rgba(248, 250, 245, 0.72);
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.bb-chalk-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  justify-content: center;
+}
+
+.bb-chalk-card {
+  padding: 15px 18px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.18);
+  border: 1.5px dashed rgba(255, 255, 255, 0.22);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.bb-chalk-card.bb-card-speaking {
+  border-style: solid;
+  border-color: #FDE047;
+  background: rgba(253, 224, 71, 0.10);
+  box-shadow: 0 0 22px rgba(253, 224, 71, 0.16);
+}
+
+.bb-chalk-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bb-chalk-word-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bb-chalk-word {
+  font-size: 24px;
+  font-weight: 800;
+  color: #F8FAF5;
+  letter-spacing: 0.3px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.bb-chalk-kbd {
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: rgba(253, 224, 71, 0.16);
+  border: 1px solid rgba(253, 224, 71, 0.55);
+  color: #FDE047;
+  font-size: 13px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-weight: 800;
+}
+
+.bb-chalk-meaning {
+  font-size: 15.5px;
+  font-weight: 600;
+  color: #7DD3FC;
+  margin-top: 7px;
+  line-height: 1.5;
+}
+
+.bb-chalk-meta {
+  font-size: 12.5px;
+  color: rgba(248, 250, 245, 0.78);
+  margin-top: 6px;
+  line-height: 1.45;
+}
+
+.bb-chalk-speak {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.10);
+  color: #F8FAF5;
+  cursor: pointer;
+  flex-shrink: 0;
+  outline: none;
+  font-size: 15px;
+}
+
+.bb-chalk-speak:hover {
+  border-color: #FDE047;
+  color: #FDE047;
+}
+
+.bb-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.bb-ctrl-btn {
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.10);
+  color: #F8FAF5;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.bb-ctrl-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.bb-ctrl-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.bb-ctrl-btn.bb-lecture-btn {
+  background: rgba(253, 224, 71, 0.20);
+  border-color: rgba(253, 224, 71, 0.58);
+  color: #FDE047;
+}
+
+.bb-ctrl-btn.bb-lecture-btn.lecturing {
+  background: rgba(248, 113, 113, 0.24);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #FCA5A5;
+}
+
+.bb-ctrl-btn.bb-quiz-btn {
+  background: rgba(125, 211, 252, 0.20);
+  border-color: rgba(125, 211, 252, 0.55);
+  color: #7DD3FC;
+}
+
+/* Blackboard inner quiz styling override */
+#quiz-panel.blackboard-mode .quiz-word-box,
+#quiz-panel.blackboard-mode .quiz-option-btn {
+  background: rgba(0, 0, 0, 0.22);
+  border-color: rgba(255, 255, 255, 0.20);
+  color: #F8FAF5;
+}
+
+#quiz-panel.blackboard-mode .quiz-word-main {
+  color: #F8FAF5;
+}
+
+#quiz-panel.blackboard-mode .quiz-option-btn:hover:not(:disabled) {
+  border-color: #FDE047;
+  background: rgba(253, 224, 71, 0.12);
+}
+
+.quiz-strict-warn {
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #DC2626;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+#quiz-panel.blackboard-mode .quiz-strict-warn {
+  color: #FCA5A5;
+}

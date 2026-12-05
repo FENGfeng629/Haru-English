@@ -200,26 +200,85 @@ window.HaruPet = (() => {
       expression: "f03",
       choreo: "sleepy",
       sparkle: "💤"
+    },
+    {
+      id: "lecture",
+      word: "Lecture",
+      emoji: "👩‍🏫",
+      phonetic: "/ˈlektʃər/",
+      type: "motion",
+      meaning: "讲解，授课",
+      example: "Look at the blackboard and follow along with me!",
+      expression: "f01",
+      motion: { group: "Tap", index: 0 },
+      choreo: "lecture",
+      sparkle: "📝"
+    },
+    {
+      id: "strictWarn",
+      word: "Strict",
+      emoji: "🤨",
+      phonetic: "/strɪkt/",
+      type: "expression",
+      meaning: "严肃纠错",
+      example: "Pay close attention! Let's fix that mistake right away.",
+      expression: "f07",
+      choreo: "strictWarn",
+      sparkle: "⚠️"
+    },
+    {
+      id: "refuse",
+      word: "Refuse",
+      emoji: "😖",
+      phonetic: "/rɪˈfjuːz/",
+      type: "motion",
+      meaning: "害羞拒绝",
+      example: "Hey! Please focus on the lesson instead of poking there!",
+      expression: "f06",
+      choreo: "refuse",
+      sparkle: "💦"
+    },
+    {
+      id: "furious",
+      word: "Furious",
+      emoji: "💢",
+      phonetic: "/ˈfjʊriəs/",
+      type: "expression",
+      meaning: "生气警告",
+      example: "That's enough! Focus on the blackboard right now!",
+      expression: "f02",
+      choreo: "furious",
+      sparkle: "💢"
     }
   ];
 
-  // Body part click reactions
+  // Body part click reactions (normalized relX/relY zones)
   const BODY_REACTIONS = {
     headTop: [
-      { action: "shy", en: "Hehe, thanks for the head pat! That feels so comforting.", zh: "嘿嘿，谢谢摸头！感觉好温暖呀～" },
-      { action: "happy", en: "Pat my head anytime! Ready to learn a new English word?", zh: "随时都可以摸摸头哦！准备好学一个新单词了吗？" }
+      { action: "happy", en: "Hehe, thanks for the head pat! Ready to learn a new word?", zh: "嘿嘿，谢谢摸头！感觉充满干劲啦，继续加油学习吧～" },
+      { action: "shy", en: "Pat my head anytime! That feels so comforting~", zh: "随时都可以摸摸头哦，感觉好温暖呀～" }
     ],
     face: [
-      { action: "surprised", en: "Hey! You poked my cheek! Want to learn the word 'cheek'?", zh: "呀！你戳了我的脸颊！记住单词 cheek（脸颊）哦！" },
-      { action: "wink", en: "Boo! Did you tap my face to say hello?", zh: "哇！你点我的脸是在跟我打招呼吗？" }
+      { action: "wink", en: "Boo! Did you tap my cheek to say hello?", zh: "呀！戳我脸颊是在跟我打招呼吗？记住 cheek（脸颊）哦！" },
+      { action: "happy", en: "Hehe, you're smiling too! Let's look at the next word.", zh: "嘿嘿，看你心情不错，我们一起看下一个词吧！" }
     ],
     bodyUpper: [
-      { action: "wave", en: "Hey there! Tap my shoulder whenever you want to chat in English!", zh: "嗨！想练英语口语时随时拍拍我的肩膀哦！" },
-      { action: "excited", en: "I'm all ears! Let's practice speaking English together!", zh: "我洗耳恭听！一起来练英语对话吧！" }
+      { action: "wave", en: "Hey there! Tap my shoulder whenever you want to practice!", zh: "嗨！想练英语或听我讲课时随时拍拍我的肩膀哦！" },
+      { action: "excited", en: "I'm all ears! Let's practice together!", zh: "我随时都在！一起来攻克今天的词单吧！" }
     ],
-    bodyLower: [
-      { action: "pouting", en: "Hey, that tickles! Let's stay focused on our English study!", zh: "喂，好痒呀！专心跟我学英语啦！" },
-      { action: "shy", en: "Oh my! Mind my dress—how about a quick word quiz instead?", zh: "哎呀！别扯裙子啦，不如来做个单词小测验吧？" }
+    privacyChest: [
+      { action: "refuse", en: "Hey! Please focus on the blackboard and don't poke there!", zh: "请专心看黑板学习，不要乱点这里！" },
+      { action: "refuse", en: "Whoa—hands off! Keep your eyes on the lesson!", zh: "喂！不要乱碰这里，快把注意力放回学习上！" }
+    ],
+    privacySkirt: [
+      { action: "refuse", en: "Hey! Mind my dress—please focus on studying!", zh: "哎呀！不要乱扯裙摆啦，请专心看黑板学习！" },
+      { action: "refuse", en: "Stop poking there! Let's get back to our English words!", zh: "不许乱点这里哦！快认真看词条啦！" }
+    ],
+    privacyFurious: [
+      { action: "furious", en: "I've warned you several times! I'm really upset—focus on studying!", zh: "已经提醒过你好几次了！我要生气啦，先冷静几秒钟，请你认真学习！" }
+    ],
+    privacyCooldown: [
+      { action: "pouting", en: "Hmph! Still cooling down—please behave and focus on the lesson!", zh: "哼！还在生气冷却中，请先老老实实专心学习！" }
     ]
   };
 
@@ -234,6 +293,10 @@ window.HaruPet = (() => {
   let activeChoreo = null; // { kind, startTime, duration }
   let onBodyTapCallback = null;
   let currentModelUrl = "";
+  let strictMode = false;
+  let privacyStrikeCount = 0;
+  let lastPrivacyStrikeAt = 0;
+  let privacyCooldownUntil = 0;
 
   function measureFullBodyBounds(m) {
     const im = m && m.internalModel;
@@ -455,45 +518,91 @@ window.HaruPet = (() => {
     return item;
   }
 
+  function setStrictMode(enabled) {
+    strictMode = !!enabled;
+    if (!model) return;
+    try {
+      model.expression(strictMode ? "f07" : "f00");
+    } catch { }
+  }
+
   function playIdleAction() {
     if (!model) return;
+    if (strictMode) {
+      try { model.expression("f07"); } catch { }
+      return;
+    }
     const idleIdx = Math.floor(Math.random() * 3);
     try {
       model.motion("Idle", idleIdx, 1);
     } catch { }
   }
 
-  // Handle clicks on Haru's body & head zones
+  // Handle clicks on Haru's body & head zones using normalized (relX, relY)
   function handleCanvasClick(clientX, clientY) {
     if (!model) return;
     const canvas = document.getElementById("live2d-canvas");
     const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     const localX = clientX - rect.left;
     const localY = clientY - rect.top;
-    const normX = localX / rect.width;
-    const normY = localY / rect.height;
+    const relX = localX / rect.width;
+    const relY = localY / rect.height;
 
     // Ignore clicks far outside Haru's silhouette margins
-    if (normX < 0.14 || normX > 0.86 || normY < 0.04 || normY > 0.98) return;
+    if (relX < 0.14 || relX > 0.86 || relY < 0.04 || relY > 0.98) return;
 
+    const now = Date.now();
     let hitAreas = [];
     try {
       hitAreas = model.hitTest(localX, localY) || [];
     } catch { }
 
     let zone = "bodyUpper";
-    if (hitAreas.includes("Head") || normY < 0.34) {
-      zone = normY < 0.21 ? "headTop" : "face";
-    } else if (hitAreas.includes("Body") || normY >= 0.34) {
-      zone = normY < 0.64 ? "bodyUpper" : "bodyLower";
+    let isPrivacy = false;
+
+    if (hitAreas.includes("Head") || relY < 0.34) {
+      zone = relY < 0.21 ? "headTop" : "face";
+      // Polite head interaction clears recent privacy warning strikes
+      privacyStrikeCount = 0;
+    } else if (relY >= 0.36 && relY <= 0.56 && relX >= 0.25 && relX <= 0.75) {
+      zone = "privacyChest";
+      isPrivacy = true;
+    } else if (relY >= 0.64) {
+      zone = "privacySkirt";
+      isPrivacy = true;
+    } else {
+      zone = "bodyUpper";
     }
 
-    const pool = BODY_REACTIONS[zone] || BODY_REACTIONS.bodyUpper;
+    let pool = BODY_REACTIONS[zone] || BODY_REACTIONS.bodyUpper;
+    let strikeInfo = { isPrivacy, strikeCount: 0, inCooldown: false };
+
+    if (isPrivacy) {
+      if (now < privacyCooldownUntil) {
+        pool = BODY_REACTIONS.privacyCooldown;
+        strikeInfo = { isPrivacy: true, strikeCount: privacyStrikeCount, inCooldown: true };
+      } else {
+        if (now - lastPrivacyStrikeAt > 25000) {
+          privacyStrikeCount = 0;
+        }
+        privacyStrikeCount++;
+        lastPrivacyStrikeAt = now;
+        if (privacyStrikeCount >= 3) {
+          privacyCooldownUntil = now + 10000;
+          pool = BODY_REACTIONS.privacyFurious;
+          strikeInfo = { isPrivacy: true, strikeCount: privacyStrikeCount, inCooldown: false, furious: true };
+        } else {
+          strikeInfo = { isPrivacy: true, strikeCount: privacyStrikeCount, inCooldown: false, furious: false };
+        }
+      }
+    }
+
     const chosen = pool[Math.floor(Math.random() * pool.length)];
     performAction(chosen.action);
 
     if (onBodyTapCallback) {
-      onBodyTapCallback(zone, chosen);
+      onBodyTapCallback(zone, chosen, strikeInfo);
     }
   }
 
@@ -577,11 +686,48 @@ window.HaruPet = (() => {
           setP("ParamAngleY", -14 * env);
           setP("ParamAngleZ", 12 * Math.sin(t * Math.PI) * env);
           break;
+        case "lecture":
+          setP("ParamAngleY", 8 * Math.sin(t * Math.PI * 2) * env);
+          setP("ParamAngleX", -10 * env);
+          setP("ParamBodyAngleZ", 5 * Math.sin(t * Math.PI * 2) * env);
+          setP("ParamArmRA", 0.55 * env);
+          break;
+        case "strictWarn":
+          setP("ParamBrowLY", -0.65 * env);
+          setP("ParamBrowRY", -0.65 * env);
+          setP("ParamAngleX", 18 * Math.sin(t * Math.PI * 3) * env);
+          setP("ParamArmLA", -0.5 * env);
+          setP("ParamArmRA", -0.5 * env);
+          break;
+        case "refuse":
+          setP("ParamTere", 1.0 * env);
+          setP("ParamBrowLY", -0.5 * env);
+          setP("ParamBrowRY", -0.5 * env);
+          setP("ParamAngleX", 22 * Math.sin(t * Math.PI * 3.5) * env);
+          setP("ParamBodyAngleX", -8 * env);
+          setP("ParamArmLA", -0.75 * env);
+          setP("ParamArmRA", -0.75 * env);
+          break;
+        case "furious":
+          setP("ParamBrowLY", -0.95 * env);
+          setP("ParamBrowRY", -0.95 * env);
+          setP("ParamAngleX", 28 * Math.sin(t * Math.PI * 4.5) * env);
+          setP("ParamAngleY", -10 * env);
+          setP("ParamBodyAngleZ", -7 * env);
+          break;
       }
 
       if (t >= 1) {
         activeChoreo = null;
       }
+    } else if (strictMode) {
+      // Hold subtle serious attentive mentor posture while idle in strict mode
+      try {
+        core.setParameterValueById("ParamBrowLY", -0.35);
+        core.setParameterValueById("ParamBrowRY", -0.35);
+        core.setParameterValueById("ParamArmLA", -0.45);
+        core.setParameterValueById("ParamArmRA", -0.45);
+      } catch { }
     }
   }
 
@@ -594,6 +740,7 @@ window.HaruPet = (() => {
     getDimensions,
     lookAtGlobal,
     setLipSync,
+    setStrictMode,
     performAction,
     playIdleAction,
     handleCanvasClick,

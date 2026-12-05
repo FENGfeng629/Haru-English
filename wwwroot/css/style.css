@@ -6512,357 +6512,542 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   flex: 1;
 }
 
-/* ===== BLACKBOARD CLASSROOM MODE (#quiz-panel.blackboard-mode) ===== */
+/* ===== FLAGSHIP MINIMALIST BLACKBOARD CLASSROOM MODE ===== */
 #quiz-panel.blackboard-mode {
-  width: var(--bb-w, 760px);
-  height: var(--bb-h, 520px);
-  background: radial-gradient(ellipse at 32% 24%, #224C38 0%, #173628 62%, #10271D 100%);
-  border: 8px solid #8A5C3B;
-  border-radius: 14px;
+  width: var(--bb-w, 720px);
+  height: var(--bb-h, 480px);
+  padding: 6px;
+  border: none;
+  border-radius: 20px;
+  background: linear-gradient(145deg, #744123 0%, #4f2812 58%, #3a1c0b 100%);
   box-shadow:
-    inset 0 0 0 2px rgba(62, 36, 18, 0.72),
-    inset 0 14px 36px rgba(0, 0, 0, 0.28),
-    0 24px 60px rgba(0, 0, 0, 0.50);
-  color: #F4F7F2;
+    inset 0 1.5px 2px rgba(255, 225, 190, 0.25),
+    0 24px 56px rgba(0, 0, 0, 0.52),
+    0 8px 18px rgba(0, 0, 0, 0.28);
+  color: #F6F5EF;
   position: absolute;
+  overflow: visible;
+  contain: none;
 }
 
-#quiz-panel.blackboard-mode::after {
-  /* Bottom wooden chalk tray with white / yellow / blue chalk sticks */
+/* Hide compact Quiz chrome in Blackboard mode; protruding SVG tabs + minimal in-board controls take over */
+#quiz-panel.blackboard-mode > .card-header,
+#quiz-panel.blackboard-mode > .quiz-mode-bar {
+  display: none;
+}
+
+#quiz-panel.blackboard-mode > .quiz-body {
+  padding: 0;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  position: relative;
+}
+
+/* Inner Deep Forest Slate-Green Chalkboard Surface */
+.bb-surface {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: 15px;
+  background:
+    radial-gradient(ellipse 75% 55% at 52% 12%, rgba(255, 248, 225, 0.085), transparent 75%),
+    #13251E;
+  box-shadow:
+    inset 0 2px 14px rgba(0, 0, 0, 0.44),
+    inset 0 0 0 1px rgba(255, 248, 225, 0.05);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 24px 16px;
+  gap: 14px;
+  overflow: hidden;
+}
+
+/* Ultra-minimal 2.5px chalk accent bar tucked at bottom-right inner edge */
+.bb-surface::after {
   content: "";
   position: absolute;
-  left: 28px;
-  right: 28px;
-  bottom: 0;
-  height: 7px;
-  border-radius: 4px 4px 0 0;
-  background:
-    linear-gradient(90deg,
-      transparent 0%, transparent 12%,
-      #F8FAF5 12%, #F8FAF5 18%,
-      transparent 18%, transparent 21%,
-      #FDE047 21%, #FDE047 26%,
-      transparent 26%, transparent 78%,
-      #7DD3FC 78%, #7DD3FC 83%,
-      transparent 83%, transparent 100%),
-    linear-gradient(180deg, #A4724B 0%, #6D4428 100%);
+  right: 24px;
+  bottom: 7px;
+  width: 44px;
+  height: 2.5px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, rgba(250, 246, 238, 0.72) 0%, rgba(250, 246, 238, 0.72) 66%, transparent 66%, transparent 74%, rgba(253, 224, 71, 0.75) 74%, rgba(253, 224, 71, 0.75) 100%);
   pointer-events: none;
 }
 
-#quiz-panel.blackboard-mode .card-header {
-  background: rgba(12, 30, 22, 0.72);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+/* ===== PROTRUDING TOP SVG BOOKMARK TABS ===== */
+.bb-top-tabs {
+  position: absolute;
+  top: -33px;
+  left: 26px;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  z-index: 4;
+  pointer-events: auto;
 }
 
-#quiz-panel.blackboard-mode .card-title {
-  color: #F8FAF5;
+.bb-top-tab {
+  position: relative;
+  width: 108px;
+  height: 29px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  outline: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  filter: drop-shadow(0 -2px 4px rgba(0, 0, 0, 0.16));
 }
 
-#quiz-panel.blackboard-mode .card-sub {
-  color: rgba(226, 240, 232, 0.72);
+.bb-top-tab svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
-#quiz-panel.blackboard-mode .quiz-book-select {
-  background: rgba(255, 255, 255, 0.10);
-  border-color: rgba(255, 255, 255, 0.20);
-  color: #F8FAF5;
+.bb-top-tab path {
+  fill: #D5CEBE;
+  transition: fill 150ms ease;
 }
 
-#quiz-panel.blackboard-mode .quiz-book-select option {
-  background: #173628;
-  color: #F8FAF5;
+.bb-top-tab span {
+  position: relative;
+  z-index: 1;
+  font-size: 12px;
+  font-weight: 700;
+  color: #3E372D;
+  letter-spacing: 0.3px;
+  padding-top: 2px;
 }
 
-#quiz-panel.blackboard-mode .quiz-bb-toggle-btn {
-  background: rgba(253, 224, 71, 0.16);
-  border-color: rgba(253, 224, 71, 0.45);
-  color: #FDE047;
+.bb-top-tab:hover {
+  transform: translate3d(0, -2px, 0);
 }
 
-#quiz-panel.blackboard-mode .close-btn {
-  color: rgba(248, 250, 245, 0.8);
+.bb-top-tab.active {
+  transform: translate3d(0, -5px, 0);
 }
 
-#quiz-panel.blackboard-mode .quiz-mode-bar {
-  background: rgba(12, 30, 22, 0.45);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+.bb-top-tab.active path {
+  fill: #FAF6EE;
 }
 
-#quiz-panel.blackboard-mode .quiz-mode-pills {
-  background: rgba(0, 0, 0, 0.24);
-  border-color: rgba(255, 255, 255, 0.12);
+.bb-top-tab.active span {
+  color: #1F1810;
 }
 
-#quiz-panel.blackboard-mode .quiz-mode-pills .seg-pill {
-  color: rgba(240, 248, 244, 0.76);
-}
-
-#quiz-panel.blackboard-mode .quiz-mode-pills .seg-pill.active {
-  background: rgba(253, 224, 71, 0.20);
-  color: #FDE047;
-}
-
-#quiz-panel.blackboard-mode .quiz-body {
-  padding: 12px 14px 16px;
+/* ===== PROTRUDING LEFT SVG BOOKMARK TABS ===== */
+.bb-left-tabs {
+  position: absolute;
+  left: -88px;
+  top: 24px;
+  bottom: 24px;
+  width: 84px;
   display: flex;
   flex-direction: column;
-  min-height: 0;
+  gap: 7px;
+  z-index: 4;
+  pointer-events: auto;
+  justify-content: flex-start;
+  overflow: visible;
 }
 
-.bb-classroom {
-  display: grid;
-  grid-template-columns: 205px 1fr;
-  gap: 14px;
-  flex: 1;
-  min-height: 0;
+.bb-left-tab {
+  position: relative;
+  width: 84px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  padding: 0 8px 0 12px;
+  cursor: pointer;
+  outline: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  filter: drop-shadow(-2px 2px 4px rgba(0, 0, 0, 0.18));
 }
 
-.bb-sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-right: 10px;
-  border-right: 1px dashed rgba(255, 255, 255, 0.18);
-  min-height: 0;
+.bb-left-tab svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
-.bb-sidebar-title {
+.bb-left-tab path {
+  fill: #D5CEBE;
+  transition: fill 150ms ease;
+}
+
+.bb-left-tab span {
+  position: relative;
+  z-index: 1;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.5px;
-  color: rgba(253, 224, 71, 0.85);
+  color: #3E372D;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 68px;
+  text-align: right;
 }
 
-.bb-sec-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
+.bb-left-tab:hover {
+  transform: translate3d(-2px, 0, 0);
 }
 
-.bb-sec-btn {
-  width: 100%;
-  text-align: left;
+.bb-left-tab.active {
+  transform: translate3d(-5px, 0, 0);
+}
+
+.bb-left-tab.active path {
+  fill: #FAF6EE;
+}
+
+.bb-left-tab.active span {
+  color: #1F1810;
+}
+
+/* ===== IN-BOARD MINIMAL TOP BAR ===== */
+.bb-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 8px 9px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  background: rgba(0, 0, 0, 0.18);
-  color: rgba(244, 247, 242, 0.85);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  outline: none;
-  transition: background-color 0.14s ease, border-color 0.14s ease;
-}
-
-.bb-sec-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.25);
-}
-
-.bb-sec-btn.active {
-  background: rgba(253, 224, 71, 0.16);
-  border-color: rgba(253, 224, 71, 0.52);
-  color: #FDE047;
-}
-
-.bb-sec-cnt {
-  font-size: 10.5px;
-  padding: 1px 6px;
-  border-radius: 99px;
-  background: rgba(255, 255, 255, 0.12);
-  color: #F8FAF5;
+  gap: 10px;
   flex-shrink: 0;
 }
 
-.bb-stage {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-}
-
-.bb-stage-head {
+.bb-topbar-left {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
+  min-width: 0;
 }
 
-.bb-stage-title {
-  font-size: 15px;
-  font-weight: 800;
-  color: #FDE047;
-  letter-spacing: 0.3px;
-}
-
-.bb-stage-page {
-  font-size: 11.5px;
+.bb-section-kicker {
+  font-size: 12.5px;
   font-weight: 700;
-  color: rgba(248, 250, 245, 0.72);
-  padding: 2px 8px;
-  border-radius: 99px;
-  background: rgba(0, 0, 0, 0.22);
+  color: rgba(250, 246, 238, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.bb-chalk-cards {
+.bb-book-mini-pills {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.bb-book-mini {
+  padding: 3px 9px;
+  border-radius: 99px;
+  border: 1px solid rgba(250, 246, 238, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(250, 246, 238, 0.72);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.bb-book-mini.active {
+  background: rgba(250, 246, 238, 0.15);
+  border-color: rgba(250, 246, 238, 0.40);
+  color: #FAF6EE;
+}
+
+.bb-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.bb-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid rgba(250, 246, 238, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(250, 246, 238, 0.86);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.bb-ghost-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(250, 246, 238, 0.34);
+  color: #FFFFFF;
+}
+
+.bb-ghost-btn.bb-quiz-accent {
+  border-color: rgba(125, 211, 252, 0.36);
+  color: #BAE6FD;
+}
+
+.bb-ghost-btn.bb-close-x {
+  width: 26px;
+  height: 26px;
+  padding: 0;
   justify-content: center;
 }
 
-.bb-chalk-card {
-  padding: 15px 18px;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.18);
-  border: 1.5px dashed rgba(255, 255, 255, 0.22);
-  transition: border-color 0.16s ease, background-color 0.16s ease;
-}
-
-.bb-chalk-card.bb-card-speaking {
-  border-style: solid;
-  border-color: #FDE047;
-  background: rgba(253, 224, 71, 0.10);
-  box-shadow: 0 0 22px rgba(253, 224, 71, 0.16);
-}
-
-.bb-chalk-top {
+/* ===== FOCAL TRANSPARENT LECTURE BUBBLE (20px radius, NO backdrop-filter) ===== */
+.bb-focus-wrap {
+  flex: 1;
+  min-height: 0;
   display: flex;
   align-items: center;
+  justify-content: center;
+  padding: 6px 4px;
+}
+
+.bb-focus-bubble {
+  width: 100%;
+  border-radius: 20px;
+  padding: 26px 28px 24px;
+  background: radial-gradient(ellipse 90% 62% at 50% 0%, rgba(255, 252, 240, 0.085) 0%, rgba(255, 255, 255, 0.022) 72%);
+  border: 1px solid rgba(255, 248, 228, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 252, 240, 0.10);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.bb-focus-bubble.bb-card-speaking {
+  border-color: rgba(253, 224, 71, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(253, 224, 71, 0.22),
+    0 0 28px rgba(253, 224, 71, 0.12);
+}
+
+.bb-focus-head {
+  display: flex;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 14px;
 }
 
-.bb-chalk-word-row {
+.bb-focus-term-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bb-focus-word-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
-.bb-chalk-word {
-  font-size: 24px;
+.bb-focus-word {
+  font-size: 31px;
   font-weight: 800;
-  color: #F8FAF5;
+  color: #FAF8F2;
   letter-spacing: 0.3px;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  line-height: 1.15;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
 }
 
-.bb-chalk-kbd {
-  padding: 3px 9px;
+/* 3D Mechanical Keycap Shortcut Badge */
+.bb-keycap {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
   border-radius: 7px;
-  background: rgba(253, 224, 71, 0.16);
-  border: 1px solid rgba(253, 224, 71, 0.55);
+  background: linear-gradient(180deg, #2D473C 0%, #1E332A 100%);
+  border: 1px solid rgba(253, 224, 71, 0.34);
+  border-bottom: 2.5px solid #09130F;
+  box-shadow:
+    0 3px 8px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
   color: #FDE047;
   font-size: 13px;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-weight: 800;
+  letter-spacing: 0.4px;
 }
 
-.bb-chalk-meaning {
-  font-size: 15.5px;
-  font-weight: 600;
-  color: #7DD3FC;
-  margin-top: 7px;
-  line-height: 1.5;
-}
-
-.bb-chalk-meta {
-  font-size: 12.5px;
-  color: rgba(248, 250, 245, 0.78);
-  margin-top: 6px;
-  line-height: 1.45;
-}
-
-.bb-chalk-speak {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.10);
-  color: #F8FAF5;
-  cursor: pointer;
-  flex-shrink: 0;
-  outline: none;
-  font-size: 15px;
-}
-
-.bb-chalk-speak:hover {
-  border-color: #FDE047;
-  color: #FDE047;
-}
-
-.bb-controls {
-  display: flex;
+.bb-focus-path {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  gap: 5px;
+  font-size: 12px;
+  color: rgba(250, 246, 238, 0.62);
 }
 
-.bb-ctrl-btn {
-  padding: 7px 12px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.10);
-  color: #F8FAF5;
+.bb-lecture-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 99px;
+  border: 1px solid rgba(253, 224, 71, 0.42);
+  background: rgba(253, 224, 71, 0.14);
+  color: #FDE047;
   font-size: 12.5px;
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
+  flex-shrink: 0;
   outline: none;
   transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
-.bb-ctrl-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.18);
-  border-color: rgba(255, 255, 255, 0.4);
+.bb-lecture-pill:hover {
+  background: rgba(253, 224, 71, 0.22);
+  border-color: rgba(253, 224, 71, 0.72);
 }
 
-.bb-ctrl-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.bb-ctrl-btn.bb-lecture-btn {
-  background: rgba(253, 224, 71, 0.20);
-  border-color: rgba(253, 224, 71, 0.58);
-  color: #FDE047;
-}
-
-.bb-ctrl-btn.bb-lecture-btn.lecturing {
-  background: rgba(248, 113, 113, 0.24);
-  border-color: rgba(248, 113, 113, 0.65);
+.bb-lecture-pill.lecturing {
+  background: rgba(248, 113, 113, 0.22);
+  border-color: rgba(248, 113, 113, 0.62);
   color: #FCA5A5;
 }
 
-.bb-ctrl-btn.bb-quiz-btn {
-  background: rgba(125, 211, 252, 0.20);
-  border-color: rgba(125, 211, 252, 0.55);
-  color: #7DD3FC;
+.bb-focus-meaning {
+  font-size: 17px;
+  font-weight: 600;
+  color: #BAE6FD;
+  line-height: 1.55;
+}
+
+.bb-focus-example {
+  font-size: 13px;
+  color: rgba(250, 246, 238, 0.72);
+  line-height: 1.5;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(250, 246, 238, 0.14);
+}
+
+/* ===== MINIMAL BOTTOM SWITCHER STRIP ===== */
+.bb-bottom-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(250, 246, 238, 0.10);
+  flex-shrink: 0;
+}
+
+.bb-word-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  flex: 1;
+  min-width: 0;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+
+.bb-word-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.bb-word-pill {
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid rgba(250, 246, 238, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(250, 246, 238, 0.72);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  outline: none;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.bb-word-pill:hover {
+  background: rgba(255, 255, 255, 0.10);
+  color: #FAF6EE;
+}
+
+.bb-word-pill.active {
+  background: #FAF6EE;
+  border-color: #FAF6EE;
+  color: #162B22;
+}
+
+.bb-pager {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.bb-counter {
+  font-size: 12px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: rgba(250, 246, 238, 0.78);
+  padding: 0 4px;
+}
+
+.bb-page-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(250, 246, 238, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #FAF6EE;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  outline: none;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.bb-page-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(250, 246, 238, 0.42);
+}
+
+.bb-page-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 /* Blackboard inner quiz styling override */
 #quiz-panel.blackboard-mode .quiz-word-box,
 #quiz-panel.blackboard-mode .quiz-option-btn {
   background: rgba(0, 0, 0, 0.22);
-  border-color: rgba(255, 255, 255, 0.20);
-  color: #F8FAF5;
+  border-color: rgba(250, 246, 238, 0.18);
+  color: #FAF6EE;
 }
 
 #quiz-panel.blackboard-mode .quiz-word-main {
-  color: #F8FAF5;
+  color: #FAF6EE;
 }
 
 #quiz-panel.blackboard-mode .quiz-option-btn:hover:not(:disabled) {

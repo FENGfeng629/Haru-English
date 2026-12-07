@@ -57,12 +57,14 @@
     quiz: null,
     blackboard: {
       active: false,
+      view: "overview", // overview | detail
+      maskZh: false,
       book: "blender",
       section: "",
       pageIndex: 0,
-      pageSize: 2,
-      width: 760,
-      height: 520,
+      pageSize: 1,
+      width: 720,
+      height: 480,
       lecturing: false,
       lectureSeq: 0,
       savedPetPos: null
@@ -2822,6 +2824,7 @@
     state.blackboard.width = bbW;
     state.blackboard.height = bbH;
     state.blackboard.active = true;
+    state.blackboard.view = "overview";
     state.blackboard.pageIndex = 0;
 
     document.documentElement.style.setProperty("--bb-w", `${bbW}px`);
@@ -2949,6 +2952,69 @@
          </div>`
       : "";
 
+    const isDetail = state.blackboard.view === "detail" && !!cur;
+
+    const mainContentHtml = isDetail
+      ? `
+        <div class="bb-detail-nav-row">
+          <button type="button" id="bb-back-overview" class="bb-detail-back-btn">← 返回全部词单</button>
+          <div class="bb-speak-actions">
+            <button type="button" id="bb-read-word" class="bb-lecture-pill">🔊 读词</button>
+            ${cur.example ? `<button type="button" id="bb-read-example" class="bb-ghost-btn">🔊 读例句</button>` : ""}
+          </div>
+        </div>
+        <div class="bb-focus-wrap">
+          <div class="bb-focus-bubble" id="bb-focus-bubble">
+            <div class="bb-focus-term-group">
+              <div class="bb-focus-word-row">
+                <span class="bb-focus-word">${escapeHtml(cur.word)}</span>
+                ${cur.shortcut ? `<kbd class="bb-keycap">${escapeHtml(cur.shortcut)}</kbd>` : ""}
+              </div>
+              ${cur.uiLocation ? `<div class="bb-focus-path">📍 ${escapeHtml(cur.uiLocation)}</div>` : ""}
+            </div>
+            <div class="bb-focus-meaning">${escapeHtml(cur.meaning)}</div>
+            ${cur.example ? `<div class="bb-focus-example">例：${escapeHtml(cur.example)}${cur.exampleZh ? `<div style="margin-top:4px;opacity:0.8;">${escapeHtml(cur.exampleZh)}</div>` : ""}</div>` : ""}
+          </div>
+        </div>
+        <div class="bb-bottom-strip">
+          <div class="bb-word-pills" id="bb-word-pills">
+            ${items.map((it, idx) => `
+              <button type="button" class="bb-word-pill ${idx === state.blackboard.pageIndex ? "active" : ""}" data-bb-jump="${idx}">${escapeHtml(it.word)}</button>
+            `).join("")}
+          </div>
+          <div class="bb-pager">
+            <span class="bb-counter">${state.blackboard.pageIndex + 1} / ${total}</span>
+            <button type="button" id="bb-prev" class="bb-page-btn" ${state.blackboard.pageIndex <= 0 ? "disabled" : ""} title="上一条">←</button>
+            <button type="button" id="bb-next" class="bb-page-btn" ${state.blackboard.pageIndex >= total - 1 ? "disabled" : ""} title="下一条">→</button>
+          </div>
+        </div>
+      `
+      : `
+        <div class="bb-grid-scroll">
+          <div class="bb-grid-2">
+            ${items.map((it, idx) => `
+              <div class="bb-grid-card" data-bb-open-detail="${idx}">
+                <div class="bb-grid-card-top">
+                  <div class="bb-grid-word-row">
+                    <span class="bb-grid-word">${escapeHtml(it.word)}</span>
+                    ${it.shortcut ? `<kbd class="bb-grid-kbd">${escapeHtml(it.shortcut)}</kbd>` : ""}
+                  </div>
+                  <button type="button" class="bb-grid-speak" data-bb-grid-say="${idx}" title="读词">🔊</button>
+                </div>
+                <div class="bb-grid-zh ${state.blackboard.maskZh ? "masked" : ""}" data-bb-grid-zh="${idx}">${state.blackboard.maskZh ? "点击查看中文" : escapeHtml(it.meaning)}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+        <div class="bb-overview-footer">
+          <div class="bb-overview-left">
+            <button type="button" id="bb-toggle-mask" class="bb-mask-btn ${state.blackboard.maskZh ? "active" : ""}">${state.blackboard.maskZh ? "👁 显示中文" : "🙈 遮住中文自测"}</button>
+            <span class="bb-count-note">共 ${items.length} 词 · 点击任意词卡看详情</span>
+          </div>
+          <button type="button" id="bb-start-quiz" class="bb-start-quiz-btn">开始本组测验 →</button>
+        </div>
+      `;
+
     body.innerHTML = `
       <div class="bb-top-tabs hit-zone" role="tablist" aria-label="黑板课堂模式切换">
         ${topTabs.map((t) => `
@@ -2975,61 +3041,32 @@
             ${bookPillsHtml}
           </div>
           <div class="bb-topbar-right">
-            <button type="button" id="bb-mini-quiz" class="bb-ghost-btn bb-quiz-accent">🎯 随堂小测</button>
             <button type="button" id="bb-shrink-btn" class="bb-ghost-btn" title="退出黑板模式，收回小窗">⤡ 收回小窗</button>
             <button type="button" id="bb-close-btn" class="bb-ghost-btn bb-close-x" title="关闭">×</button>
           </div>
         </div>
-
-        <div class="bb-focus-wrap">
-          ${cur ? `
-            <div class="bb-focus-bubble" id="bb-focus-bubble">
-              <div class="bb-focus-head">
-                <div class="bb-focus-term-group">
-                  <div class="bb-focus-word-row">
-                    <span class="bb-focus-word">${escapeHtml(cur.word)}</span>
-                    ${cur.shortcut ? `<kbd class="bb-keycap">${escapeHtml(cur.shortcut)}</kbd>` : ""}
-                  </div>
-                  ${cur.uiLocation ? `<div class="bb-focus-path">📍 ${escapeHtml(cur.uiLocation)}</div>` : ""}
-                </div>
-                <button type="button" id="bb-lecture" class="bb-lecture-pill">🔊 Haru 开讲</button>
-              </div>
-              <div class="bb-focus-meaning">${escapeHtml(cur.meaning)}</div>
-              ${cur.example ? `<div class="bb-focus-example">例：${escapeHtml(cur.example)}${cur.exampleZh ? `<div style="margin-top:3px;opacity:0.8;">${escapeHtml(cur.exampleZh)}</div>` : ""}</div>` : ""}
-            </div>
-          ` : `<div class="empty-state" style="color:#FAF6EE">当前章节暂无词条</div>`}
-        </div>
-
-        <div class="bb-bottom-strip">
-          <div class="bb-word-pills" id="bb-word-pills">
-            ${items.map((it, idx) => `
-              <button type="button" class="bb-word-pill ${idx === state.blackboard.pageIndex ? "active" : ""}" data-bb-jump="${idx}">${escapeHtml(it.word)}</button>
-            `).join("")}
-          </div>
-          <div class="bb-pager">
-            <span class="bb-counter">${state.blackboard.pageIndex + 1} / ${total}</span>
-            <button type="button" id="bb-prev" class="bb-page-btn" ${state.blackboard.pageIndex <= 0 ? "disabled" : ""} title="上一条">←</button>
-            <button type="button" id="bb-next" class="bb-page-btn" ${state.blackboard.pageIndex >= total - 1 ? "disabled" : ""} title="下一条">→</button>
-          </div>
-        </div>
+        ${mainContentHtml}
       </div>
     `;
 
-    // Scroll active word capsule smoothly into view
-    const activePill = body.querySelector(".bb-word-pill.active");
-    if (activePill && typeof activePill.scrollIntoView === "function") {
-      activePill.scrollIntoView({ behavior: "auto", inline: "center", block: "nearest" });
-    }
-
-    // Prewarm English + Chinese TTS for the focused item
-    if (cur && typeof VoiceEngine.prewarm === "function") {
-      VoiceEngine.prewarm([cur.word, cur.meaning].filter(Boolean), state.settings.voice);
+    // Scroll active word capsule into view in detail mode
+    if (isDetail) {
+      const activePill = body.querySelector(".bb-word-pill.active");
+      if (activePill && typeof activePill.scrollIntoView === "function") {
+        activePill.scrollIntoView({ behavior: "auto", inline: "center", block: "nearest" });
+      }
+      if (typeof VoiceEngine.prewarm === "function") {
+        VoiceEngine.prewarm([cur.word, cur.example].filter(Boolean), state.settings.voice);
+      }
+    } else if (typeof VoiceEngine.prewarm === "function") {
+      VoiceEngine.prewarm(items.slice(0, 8).map((x) => x.word).filter(Boolean), state.settings.voice);
     }
 
     body.querySelectorAll("[data-bb-track]").forEach((btn) => {
       btn.addEventListener("click", () => {
         stopBlackboardLecture();
         syncQuizModeTabs(btn.dataset.bbTrack);
+        state.blackboard.view = "overview";
         state.blackboard.section = "";
         state.blackboard.pageIndex = 0;
         renderBlackboardClassroom();
@@ -3039,6 +3076,7 @@
       btn.addEventListener("click", () => {
         stopBlackboardLecture();
         state.blackboard.book = btn.dataset.bbBook;
+        state.blackboard.view = "overview";
         state.blackboard.section = "";
         state.blackboard.pageIndex = 0;
         renderBlackboardClassroom();
@@ -3048,9 +3086,65 @@
       btn.addEventListener("click", () => {
         stopBlackboardLecture();
         state.blackboard.section = btn.dataset.bbSec;
+        state.blackboard.view = "overview";
         state.blackboard.pageIndex = 0;
         renderBlackboardClassroom();
       });
+    });
+
+    // Overview Grid events
+    body.querySelectorAll("[data-bb-grid-say]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const it = items[Number(btn.dataset.bbGridSay)];
+        if (it?.word) {
+          HaruPet.performAction("nod");
+          speakWithButtonFeedback(btn, it.word);
+        }
+      });
+    });
+    body.querySelectorAll("[data-bb-grid-zh]").forEach((zhEl) => {
+      zhEl.addEventListener("click", (e) => {
+        if (!zhEl.classList.contains("masked")) return;
+        e.stopPropagation();
+        const it = items[Number(zhEl.dataset.bbGridZh)];
+        if (it) {
+          zhEl.classList.remove("masked");
+          zhEl.textContent = it.meaning;
+        }
+      });
+    });
+    body.querySelectorAll("[data-bb-open-detail]").forEach((card) => {
+      card.addEventListener("click", () => {
+        state.blackboard.pageIndex = Number(card.dataset.bbOpenDetail) || 0;
+        state.blackboard.view = "detail";
+        renderBlackboardClassroom();
+      });
+    });
+    document.getElementById("bb-toggle-mask")?.addEventListener("click", () => {
+      state.blackboard.maskZh = !state.blackboard.maskZh;
+      renderBlackboardClassroom();
+    });
+    document.getElementById("bb-start-quiz")?.addEventListener("click", () => {
+      stopBlackboardLecture();
+      launchQuizSession(items.slice(0, 12), bookId, allPool, { isWarmup: false });
+    });
+
+    // Detail View events
+    document.getElementById("bb-back-overview")?.addEventListener("click", () => {
+      stopBlackboardLecture();
+      state.blackboard.view = "overview";
+      renderBlackboardClassroom();
+    });
+    document.getElementById("bb-read-word")?.addEventListener("click", (e) => {
+      if (!cur?.word) return;
+      HaruPet.performAction("lecture");
+      speakWithButtonFeedback(e.currentTarget, cur.word);
+    });
+    document.getElementById("bb-read-example")?.addEventListener("click", (e) => {
+      if (!cur?.example) return;
+      HaruPet.performAction("lecture");
+      speakWithButtonFeedback(e.currentTarget, cur.example);
     });
     body.querySelectorAll("[data-bb-jump]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -3072,13 +3166,6 @@
         state.blackboard.pageIndex++;
         renderBlackboardClassroom();
       }
-    });
-    document.getElementById("bb-lecture")?.addEventListener("click", () => {
-      if (cur) toggleBlackboardLecture([cur]);
-    });
-    document.getElementById("bb-mini-quiz")?.addEventListener("click", () => {
-      stopBlackboardLecture();
-      launchQuizSession(items.slice(0, 12), bookId, allPool, { isWarmup: false });
     });
     document.getElementById("bb-shrink-btn")?.addEventListener("click", () => exitBlackboardMode(false));
     document.getElementById("bb-close-btn")?.addEventListener("click", () => closeFloatingPanels());

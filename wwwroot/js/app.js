@@ -2890,7 +2890,7 @@
       return { chapters, allPool, bookId: state.blackboard.book, showBookPills: true, books };
     }
     if (state.quizTrack === "review") {
-      const mistakes = getMistakeEntries();
+      const mistakes = (state.weakWords || []).filter((w) => w && !w.mastered);
       const chapters = [];
       if (mistakes.length) chapters.push({ name: "错题专攻", items: mistakes });
       const logs = state.dailyStudyLogs || {};

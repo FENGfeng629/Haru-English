@@ -57,16 +57,19 @@
     quiz: null,
     blackboard: {
       active: false,
-      view: "overview", // overview | detail
+      view: "split", // split | quiz
       maskZh: false,
       book: "blender",
       section: "",
       pageIndex: 0,
       pageSize: 1,
-      width: 720,
-      height: 480,
+      width: 740,
+      height: 488,
       lecturing: false,
       lectureSeq: 0,
+      eraserSeq: 0,
+      eraserTimers: [],
+      quiz: null,
       savedPetPos: null
     },
     currentActionWord: null,
@@ -781,12 +784,12 @@
         const leftTabPad = isBlackboard ? 94 : 0;
         const topTabPad = isBlackboard ? 40 : 0;
         if (openRight) {
-          maxX = Math.max(maxX, petX + petW + dockW + panelW + 16);
+          maxX = Math.max(maxX, petX + petW + dockW + panelW + (isBlackboard ? 30 : 16));
           if (isBlackboard) minX = Math.min(minX, petX - 10);
         } else if (flipLeft) {
-          minX = Math.min(minX, petX - dockW - panelW - 8 - leftTabPad);
+          minX = Math.min(minX, petX - dockW - panelW - (isBlackboard ? 22 : 8) - leftTabPad);
         } else {
-          minX = Math.min(minX, petX - 18 - panelW - leftTabPad);
+          minX = Math.min(minX, petX - (isBlackboard ? 34 : 18) - panelW - leftTabPad);
         }
         minY = Math.min(minY, petY + petH - panelH - 18 - topTabPad);
       }
@@ -2817,14 +2820,16 @@
     // Save Haru's original position so exiting blackboard smoothly restores her spot
     state.blackboard.savedPetPos = { x: state.petPos.x, y: state.petPos.y };
 
-    // Calculate spacious responsive classroom blackboard size leaving room for protruding tabs + close-up Haru
-    const leftTabReserve = 100;
-    const bbW = Math.round(Math.max(740, Math.min(960, workW - petW - dockW - leftTabReserve - 36)));
-    const bbH = Math.round(Math.max(480, Math.min(600, workH - 120)));
+    // Calculate responsive classroom blackboard size leaving room for protruding tabs + extra Haru breathing gap
+    const leftTabReserve = 96;
+    const gap = 32;
+    const bbW = Math.round(Math.max(560, Math.min(740, workW - petW - dockW - leftTabReserve - gap - 56)));
+    const bbH = Math.round(Math.max(420, Math.min(488, workH - 104)));
     state.blackboard.width = bbW;
     state.blackboard.height = bbH;
     state.blackboard.active = true;
-    state.blackboard.view = "overview";
+    state.blackboard.view = "split";
+    state.blackboard.quiz = null;
     state.blackboard.pageIndex = 0;
 
     document.documentElement.style.setProperty("--bb-w", `${bbW}px`);
@@ -2832,14 +2837,13 @@
     document.getElementById("quiz-panel")?.classList.add("blackboard-mode");
     updateBlackboardToggleButton();
 
-    // Position Haru right beside the wooden frame (negative overlap compensates for transparent canvas side padding)
-    const gap = -28;
+    // Position Haru cleanly on the right of the centered blackboard with extra 14px breathing room
     const totalW = leftTabReserve + bbW + gap + petW + dockW;
-    const classroomLeft = Math.max(12, Math.round((workW - totalW) / 2)) + leftTabReserve;
-    const rightSpaceOk = (classroomLeft + bbW + gap + petW + dockW) <= (workW - 12);
+    const classroomLeft = Math.max(16, Math.round((workW - totalW) / 2)) + leftTabReserve;
+    const rightSpaceOk = (classroomLeft + bbW + gap + petW + dockW) <= (workW - 14);
     const targetPetX = rightSpaceOk
       ? Math.round(classroomLeft + bbW + gap)
-      : Math.max(16, Math.round(classroomLeft - leftTabReserve));
+      : Math.max(20, Math.round(classroomLeft - leftTabReserve));
     const targetPetY = Math.max(54, Math.min(workH - petH - 22, Math.round((workH - Math.max(bbH, petH)) / 2 + Math.max(0, bbH - petH))));
 
     const anchor = document.getElementById("pet-anchor");
@@ -2912,8 +2916,22 @@
     return { chapters, allPool, bookId: curBook, showBookPills: false, books };
   }
 
-  const BB_TOP_TAB_SVG = `<svg viewBox="0 0 108 29" preserveAspectRatio="none" aria-hidden="true"><path d="M 3,29 C 9,29 12,24 15,9 C 17,2.5 21,0 28,0 L 80,0 C 87,0 91,2.5 93,9 C 96,24 99,29 105,29 Z"/></svg>`;
-  const BB_LEFT_TAB_SVG = `<svg viewBox="0 0 84 32" preserveAspectRatio="none" aria-hidden="true"><path d="M 84,0 L 18,0 C 8,0 2,5 0.6,13.5 C 0,15.5 0,16.5 0.6,18.5 C 2,27 8,32 18,32 L 84,32 Z"/></svg>`;
+  const BB_TOP_TAB_SVG = `<svg viewBox="0 0 108 36" preserveAspectRatio="none" aria-hidden="true"><path d="M 3,36 C 9,36 12,26 15,9 C 17,2.5 21,0 28,0 L 80,0 C 87,0 91,2.5 93,9 C 96,26 99,36 105,36 Z"/></svg>`;
+  const BB_LEFT_TAB_SVG = `<svg viewBox="0 0 94 32" preserveAspectRatio="none" aria-hidden="true"><path d="M 94,0 L 18,0 C 8,0 2,5 0.6,13.5 C 0,15.5 0,16.5 0.6,18.5 C 2,27 8,32 18,32 L 94,32 Z"/></svg>`;
+  const BB_ERASER_SVG = `
+    <svg class="bb-eraser-svg" viewBox="0 0 66 118" fill="none" aria-hidden="true">
+      <rect x="6" y="6" width="22" height="106" rx="6" fill="#2A2623" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+      <rect x="10" y="10" width="6" height="98" rx="3" fill="rgba(250,246,238,0.18)"/>
+      <rect x="24" y="4" width="34" height="110" rx="8" fill="url(#bbWoodGrad)" stroke="#4A2611" stroke-width="1.2"/>
+      <rect x="30" y="12" width="6" height="94" rx="3" fill="rgba(255,230,198,0.22)"/>
+      <defs>
+        <linearGradient id="bbWoodGrad" x1="24" y1="4" x2="58" y2="114" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#A86B3E"/>
+          <stop offset="55%" stop-color="#7B4522"/>
+          <stop offset="100%" stop-color="#532B12"/>
+        </linearGradient>
+      </defs>
+    </svg>`;
 
   function formatShortTabLabel(name) {
     return String(name || "")
@@ -2922,14 +2940,92 @@
       .trim() || name;
   }
 
-  function renderBlackboardClassroom() {
+  function clearBlackboardEraserTimers() {
+    if (Array.isArray(state.blackboard.eraserTimers)) {
+      state.blackboard.eraserTimers.forEach((id) => clearTimeout(id));
+      state.blackboard.eraserTimers = [];
+    }
+  }
+
+  // Smooth 330ms Chalkboard Eraser wipe transition (pure transform + opacity, zero backdrop-filter, rapid-click safe)
+  function runBlackboardEraserTransition(updateFn) {
+    clearBlackboardEraserTimers();
+    const mySeq = ++state.blackboard.eraserSeq;
+    const overlay = document.getElementById("bb-eraser-overlay");
+    const stage = document.getElementById("bb-stage-content");
+
+    if (!overlay || !stage) {
+      updateFn();
+      renderBlackboardClassroom(true);
+      return;
+    }
+
+    stage.classList.remove("bb-fading-in");
+    stage.classList.add("bb-erasing-out");
+    overlay.classList.remove("active");
+    void overlay.offsetWidth; // trigger clean GPU animation restart
+    overlay.classList.add("active");
+
+    const tSwap = setTimeout(() => {
+      if (state.blackboard.eraserSeq !== mySeq) return;
+      updateFn();
+      renderBlackboardClassroom(true);
+    }, 155);
+
+    const tDone = setTimeout(() => {
+      if (state.blackboard.eraserSeq !== mySeq) return;
+      document.getElementById("bb-eraser-overlay")?.classList.remove("active");
+    }, 345);
+
+    state.blackboard.eraserTimers.push(tSwap, tDone);
+  }
+
+  function buildBlackboardQuizOptions(cur, allPool) {
+    const distractors = [];
+    const seen = new Set([String(cur.meaning || "").trim()]);
+    const shuffled = [...(allPool || [])].sort(() => Math.random() - 0.5);
+    for (const item of shuffled) {
+      if (!item || !item.meaning) continue;
+      const m = String(item.meaning).trim();
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      distractors.push(m);
+      if (distractors.length >= 3) break;
+    }
+    const opts = [String(cur.meaning).trim(), ...distractors].sort(() => Math.random() - 0.5);
+    return opts;
+  }
+
+  function startBlackboardQuiz(items, bookId, allPool) {
+    if (!items || !items.length) return;
+    const qs = items.slice(0, 12).map((x) => ({ ...x, _isRetry: false }));
+    if (typeof VoiceEngine.prewarm === "function") {
+      VoiceEngine.prewarm(qs.slice(0, 6).map((x) => x.word).filter(Boolean), state.settings.voice);
+    }
+    runBlackboardEraserTransition(() => {
+      state.blackboard.view = "quiz";
+      state.blackboard.quiz = {
+        questions: qs,
+        initialCount: qs.length,
+        index: 0,
+        correct: 0,
+        missed: [],
+        answered: false,
+        allPool: allPool || [],
+        bookId: bookId || "all",
+        options: buildBlackboardQuizOptions(qs[0], allPool)
+      };
+    });
+  }
+
+  function renderBlackboardClassroom(fadeIn = false) {
     const body = document.getElementById("quiz-body");
     if (!body) return;
     document.getElementById("btn-header-restudy")?.classList.add("hidden");
 
     const { chapters, allPool, bookId, showBookPills, books } = getBlackboardChapters();
     if (!chapters.length) {
-      body.innerHTML = `<div class="bb-surface"><div class="empty-state" style="color:#FAF6EE">当前暂无可讲授词条。</div></div>`;
+      body.innerHTML = `<div class="bb-surface"><div class="empty-state" style="color:#FAF6EE">当前暂无可展示词条。</div></div>`;
       return;
     }
 
@@ -2946,198 +3042,441 @@
       { id: "review", label: "专攻复习" }
     ];
 
-    const bookPillsHtml = showBookPills
-      ? `<div class="bb-book-mini-pills">
-           ${books.map((b) => `<button type="button" class="bb-book-mini ${b === state.blackboard.book ? "active" : ""}" data-bb-book="${b}">${escapeHtml((ATLAS_BOOK_LABELS[b] || b).replace(/^[^\s]+\s+/, ""))}</button>`).join("")}
-         </div>`
-      : "";
+    const isQuiz = state.blackboard.view === "quiz" && !!state.blackboard.quiz;
+    const bq = state.blackboard.quiz;
 
-    const padIdx = (n) => String(n + 1).padStart(2, "0");
-
-    body.innerHTML = `
-      <div class="bb-top-tabs hit-zone" role="tablist" aria-label="黑板课堂模式切换">
-        ${topTabs.map((t) => `
-          <button type="button" class="bb-top-tab ${state.quizTrack === t.id ? "active" : ""}" data-bb-track="${t.id}" role="tab">
-            ${BB_TOP_TAB_SVG}
-            <span>${t.label}</span>
-          </button>
-        `).join("")}
-      </div>
-
-      <div class="bb-left-tabs hit-zone" aria-label="章节书签">
-        ${chapters.slice(0, 9).map((ch) => `
-          <button type="button" class="bb-left-tab ${ch.name === activeChapter.name ? "active" : ""}" data-bb-sec="${escapeHtml(ch.name)}" title="${escapeHtml(ch.name)} (${ch.items.length})">
-            ${BB_LEFT_TAB_SVG}
-            <span>${escapeHtml(formatShortTabLabel(ch.name))}</span>
-          </button>
-        `).join("")}
-      </div>
-
-      <div class="bb-surface">
-        <div class="bb-topbar">
-          <div class="bb-topbar-left">
-            <span class="bb-section-kicker">✎ ${escapeHtml(activeChapter.name)}</span>
-            ${bookPillsHtml}
-          </div>
-          <div class="bb-topbar-right">
-            <button type="button" id="bb-shrink-btn" class="bb-ghost-btn" title="退出黑板模式，收回小窗">⤡ 收回小窗</button>
-            <button type="button" id="bb-close-btn" class="bb-ghost-btn bb-close-x" title="关闭">×</button>
+    // Ensure outer chalkboard shell & persistent eraser overlay exist so eraser sweeps seamlessly without DOM flicker
+    let surface = body.querySelector(".bb-surface");
+    if (!surface) {
+      body.innerHTML = `
+        <div class="bb-top-tabs hit-zone" id="bb-top-tabs" role="tablist" aria-label="黑板课堂模式切换"></div>
+        <div class="bb-left-tabs hit-zone" id="bb-left-tabs" aria-label="章节书签"></div>
+        <div class="bb-surface">
+          <div class="bb-topbar" id="bb-topbar"></div>
+          <div class="bb-stage-content" id="bb-stage-content"></div>
+          <div class="bb-eraser-overlay" id="bb-eraser-overlay">
+            <div class="bb-eraser-sweep">
+              <div class="bb-eraser-trail"></div>
+              ${BB_ERASER_SVG}
+            </div>
           </div>
         </div>
+      `;
+    }
 
-        <div class="bb-editorial-split">
-          <!-- Left Column: Airy Numbered Chalk Index -->
-          <div class="bb-index-col">
-            <div class="bb-index-head">
-              <span>本节词单目录</span>
-              <span>共 ${items.length} 词</span>
-            </div>
-            <div class="bb-index-list">
+    const topTabsEl = document.getElementById("bb-top-tabs");
+    const leftTabsEl = document.getElementById("bb-left-tabs");
+    const topbarEl = document.getElementById("bb-topbar");
+    const stageEl = document.getElementById("bb-stage-content");
+    if (!topTabsEl || !leftTabsEl || !topbarEl || !stageEl) return;
+
+    // 1. Update protruding top & left SVG bookmark tabs
+    topTabsEl.innerHTML = topTabs.map((t) => `
+      <button type="button" class="bb-top-tab ${state.quizTrack === t.id ? "active" : ""}" data-bb-track="${t.id}" role="tab">
+        ${BB_TOP_TAB_SVG}
+        <span>${t.label}</span>
+      </button>
+    `).join("");
+
+    leftTabsEl.innerHTML = chapters.slice(0, 9).map((ch) => `
+      <button type="button" class="bb-left-tab ${ch.name === activeChapter.name ? "active" : ""}" data-bb-sec="${escapeHtml(ch.name)}" title="${escapeHtml(ch.name)} (${ch.items.length})">
+        ${BB_LEFT_TAB_SVG}
+        <span>${escapeHtml(formatShortTabLabel(ch.name))}</span>
+      </button>
+    `).join("");
+
+    // 2. Update in-board topbar (Quiz mode vs Split Study mode)
+    if (isQuiz) {
+      const doneQuiz = bq.index >= bq.questions.length;
+      const badgeText = doneQuiz ? "测验完成" : `测验 · ${bq.index + 1} / ${bq.questions.length}`;
+      topbarEl.innerHTML = `
+        <div class="bb-topbar-left">
+          <button type="button" id="bb-exit-quiz" class="bb-ghost-btn">← 退出测验</button>
+          <span class="bb-quiz-badge">${badgeText}</span>
+        </div>
+        <div class="bb-topbar-right">
+          <button type="button" id="bb-shrink-btn" class="bb-ghost-btn" title="退出黑板模式，收回小窗">⤡ 收回小窗</button>
+          <button type="button" id="bb-close-btn" class="bb-ghost-btn bb-close-x" title="关闭">×</button>
+        </div>
+      `;
+    } else {
+      const bookPillsHtml = showBookPills
+        ? `<div class="bb-book-mini-pills">
+             ${books.map((b) => `<button type="button" class="bb-book-mini ${b === state.blackboard.book ? "active" : ""}" data-bb-book="${b}">${escapeHtml((ATLAS_BOOK_LABELS[b] || b).replace(/^[^\s]+\s+/, ""))}</button>`).join("")}
+           </div>`
+        : "";
+      topbarEl.innerHTML = `
+        <div class="bb-topbar-left">
+          <span class="bb-section-kicker">${escapeHtml(activeChapter.name)}</span>
+          ${bookPillsHtml}
+        </div>
+        <div class="bb-topbar-right">
+          <button type="button" id="bb-shrink-btn" class="bb-ghost-btn" title="退出黑板模式，收回小窗">⤡ 收回小窗</button>
+          <button type="button" id="bb-close-btn" class="bb-ghost-btn bb-close-x" title="关闭">×</button>
+        </div>
+      `;
+    }
+
+    // 3. Render main chalkboard stage content
+    stageEl.classList.remove("bb-erasing-out", "bb-fading-in");
+    if (fadeIn) {
+      void stageEl.offsetWidth;
+      stageEl.classList.add("bb-fading-in");
+    }
+
+    if (isQuiz) {
+      renderBlackboardQuizStage(stageEl, bq, items, bookId, allPool);
+    } else {
+      const maskCls = state.blackboard.maskZh ? "bb-zh-blurred" : "";
+      stageEl.innerHTML = `
+        <div class="bb-split">
+          <div class="bb-dir-col">
+            <div class="bb-dir-list" id="bb-dir-list">
               ${items.map((it, idx) => `
-                <div class="bb-index-item ${idx === state.blackboard.pageIndex ? "active" : ""}" data-bb-select="${idx}" role="button" tabindex="0">
-                  <span class="bb-index-num">${padIdx(idx)}</span>
-                  <div class="bb-index-text">
-                    <div class="bb-index-word-line">
-                      <span class="bb-index-word">${escapeHtml(it.word)}</span>
-                      ${it.shortcut ? `<kbd class="bb-index-kbd">${escapeHtml(it.shortcut)}</kbd>` : ""}
-                    </div>
-                    <div class="bb-index-zh ${state.blackboard.maskZh ? "masked" : ""}">${state.blackboard.maskZh ? "已遮住释义" : escapeHtml(it.meaning)}</div>
+                <button type="button" class="bb-dir-item ${idx === state.blackboard.pageIndex ? "active" : ""}" data-bb-dir-idx="${idx}">
+                  <div class="bb-dir-top">
+                    <span class="bb-dir-word">${escapeHtml(it.word)}</span>
+                    ${it.shortcut ? `<span class="bb-dir-kbd">${escapeHtml(it.shortcut)}</span>` : ""}
                   </div>
-                  <button type="button" class="bb-index-say" data-bb-grid-say="${idx}" title="读词">🔊</button>
-                </div>
+                  <div class="bb-dir-zh ${maskCls}" data-bb-blur-toggle="1">${escapeHtml(it.meaning)}</div>
+                </button>
               `).join("")}
             </div>
-            <div class="bb-index-footer">
-              <button type="button" id="bb-toggle-mask" class="bb-mask-btn ${state.blackboard.maskZh ? "active" : ""}">${state.blackboard.maskZh ? "👁 显示中文" : "🙈 遮住中文自测"}</button>
-            </div>
           </div>
 
-          <!-- Right Column: Sunlit Editorial Spotlight Stage -->
-          <div class="bb-spotlight-col">
-            ${cur ? `
-              <div class="bb-spotlight-card" id="bb-focus-bubble">
-                <div class="bb-spot-meta-row">
-                  <span class="bb-spot-badge">WORD ${padIdx(state.blackboard.pageIndex)} / ${padIdx(total - 1)}</span>
-                  <div class="bb-speak-actions">
-                    <button type="button" id="bb-read-word" class="bb-lecture-pill">🔊 读词</button>
-                    ${cur.example ? `<button type="button" id="bb-read-example" class="bb-ghost-btn">🔊 读例句</button>` : ""}
+          <div class="bb-detail-col">
+            <div class="bb-focus-wrap">
+              ${cur ? `
+                <div class="bb-focus-bubble" id="bb-focus-bubble">
+                  <div class="bb-focus-head">
+                    <div class="bb-focus-term-group">
+                      <div class="bb-focus-word-row">
+                        <span class="bb-focus-word">${escapeHtml(cur.word)}</span>
+                        ${cur.shortcut ? `<kbd class="bb-keycap">${escapeHtml(cur.shortcut)}</kbd>` : ""}
+                      </div>
+                      ${cur.uiLocation ? `<div class="bb-focus-path">📍 ${escapeHtml(cur.uiLocation)}</div>` : ""}
+                    </div>
+                    <div class="bb-speak-actions">
+                      <button type="button" id="bb-read-word" class="bb-lecture-pill">🔊 读词</button>
+                      ${cur.example ? `<button type="button" id="bb-read-example" class="bb-ghost-btn">🔊 读例句</button>` : ""}
+                    </div>
                   </div>
+                  <div class="bb-focus-meaning ${maskCls}" data-bb-blur-toggle="1" title="${state.blackboard.maskZh ? "点击临时揭晓中文" : ""}">${escapeHtml(cur.meaning)}</div>
+                  ${cur.example ? `
+                    <div class="bb-focus-example">
+                      <div>例：${escapeHtml(cur.example)}</div>
+                      ${cur.exampleZh ? `<div class="bb-focus-example-zh ${maskCls}" data-bb-blur-toggle="1" title="${state.blackboard.maskZh ? "点击临时揭晓中文" : ""}">${escapeHtml(cur.exampleZh)}</div>` : ""}
+                    </div>
+                  ` : ""}
                 </div>
-                <div class="bb-focus-word-row">
-                  <span class="bb-focus-word">${escapeHtml(cur.word)}</span>
-                  ${cur.shortcut ? `<kbd class="bb-keycap">${escapeHtml(cur.shortcut)}</kbd>` : ""}
-                </div>
-                ${cur.uiLocation ? `<div class="bb-focus-path">📍 ${escapeHtml(cur.uiLocation)}</div>` : ""}
-                <div id="bb-spot-meaning" class="bb-focus-meaning ${state.blackboard.maskZh ? "masked" : ""}">${state.blackboard.maskZh ? "点击此处查看中文释义" : escapeHtml(cur.meaning)}</div>
-                ${cur.example ? `<div class="bb-focus-example">例：${escapeHtml(cur.example)}${cur.exampleZh && !state.blackboard.maskZh ? `<div style="margin-top:4px;opacity:0.82;">${escapeHtml(cur.exampleZh)}</div>` : ""}</div>` : ""}
-              </div>
-            ` : `<div class="empty-state" style="color:#FAF8F2">当前章节暂无词条</div>`}
-
-            <div class="bb-spot-footer">
-              <div class="bb-pager">
-                <button type="button" id="bb-prev" class="bb-page-btn" ${state.blackboard.pageIndex <= 0 ? "disabled" : ""} title="上一条">←</button>
-                <span class="bb-counter">${state.blackboard.pageIndex + 1} / ${total}</span>
-                <button type="button" id="bb-next" class="bb-page-btn" ${state.blackboard.pageIndex >= total - 1 ? "disabled" : ""} title="下一条">→</button>
-              </div>
-              <button type="button" id="bb-start-quiz" class="bb-start-quiz-btn">开始本组测验 →</button>
+              ` : `<div class="empty-state" style="color:#FAF6EE">当前章节暂无词条</div>`}
             </div>
           </div>
         </div>
-      </div>
-    `;
 
-    // Keep active index row smoothly visible
-    const activeRow = body.querySelector(".bb-index-item.active");
-    if (activeRow && typeof activeRow.scrollIntoView === "function") {
-      activeRow.scrollIntoView({ behavior: "auto", block: "nearest" });
-    }
-    if (cur && typeof VoiceEngine.prewarm === "function") {
-      VoiceEngine.prewarm([cur.word, cur.example].filter(Boolean), state.settings.voice);
+        <div class="bb-overview-footer">
+          <div class="bb-overview-left">
+            <button type="button" id="bb-toggle-mask" class="bb-mask-btn ${state.blackboard.maskZh ? "active" : ""}">${state.blackboard.maskZh ? "👁 显示中文" : "🙈 遮住中文自测"}</button>
+          </div>
+          <div class="bb-footer-right">
+            <div class="bb-pager">
+              <span class="bb-counter">${state.blackboard.pageIndex + 1} / ${total}</span>
+              <button type="button" id="bb-prev" class="bb-page-btn" ${state.blackboard.pageIndex <= 0 ? "disabled" : ""} title="上一条">←</button>
+              <button type="button" id="bb-next" class="bb-page-btn" ${state.blackboard.pageIndex >= total - 1 ? "disabled" : ""} title="下一条">→</button>
+            </div>
+            <button type="button" id="bb-start-quiz" class="bb-start-quiz-btn">开始本组测验 →</button>
+          </div>
+        </div>
+      `;
+
+      const activeDir = stageEl.querySelector(".bb-dir-item.active");
+      if (activeDir && typeof activeDir.scrollIntoView === "function") {
+        activeDir.scrollIntoView({ behavior: "auto", block: "nearest" });
+      }
+      if (cur && typeof VoiceEngine.prewarm === "function") {
+        VoiceEngine.prewarm([cur.word, cur.example].filter(Boolean), state.settings.voice);
+      }
+
+      // Wire left directory word selection (with Chalkboard Eraser!)
+      stageEl.querySelectorAll("[data-bb-dir-idx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const nextIdx = Number(btn.dataset.bbDirIdx) || 0;
+          if (nextIdx === state.blackboard.pageIndex) return;
+          stopBlackboardLecture();
+          runBlackboardEraserTransition(() => {
+            state.blackboard.pageIndex = nextIdx;
+          });
+        });
+      });
+
+      // Click-to-reveal blurred Chinese on either left list or right detail card
+      stageEl.querySelectorAll("[data-bb-blur-toggle]").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          if (!el.classList.contains("bb-zh-blurred")) return;
+          e.stopPropagation();
+          el.classList.toggle("revealed");
+        });
+      });
+
+      document.getElementById("bb-toggle-mask")?.addEventListener("click", () => {
+        state.blackboard.maskZh = !state.blackboard.maskZh;
+        renderBlackboardClassroom(false);
+      });
+      document.getElementById("bb-read-word")?.addEventListener("click", (e) => {
+        if (!cur?.word) return;
+        HaruPet.performAction("lecture");
+        speakWithButtonFeedback(e.currentTarget, cur.word);
+      });
+      document.getElementById("bb-read-example")?.addEventListener("click", (e) => {
+        if (!cur?.example) return;
+        HaruPet.performAction("lecture");
+        speakWithButtonFeedback(e.currentTarget, cur.example);
+      });
+      document.getElementById("bb-prev")?.addEventListener("click", () => {
+        if (state.blackboard.pageIndex <= 0) return;
+        stopBlackboardLecture();
+        runBlackboardEraserTransition(() => { state.blackboard.pageIndex--; });
+      });
+      document.getElementById("bb-next")?.addEventListener("click", () => {
+        if (state.blackboard.pageIndex >= total - 1) return;
+        stopBlackboardLecture();
+        runBlackboardEraserTransition(() => { state.blackboard.pageIndex++; });
+      });
+      document.getElementById("bb-start-quiz")?.addEventListener("click", () => {
+        stopBlackboardLecture();
+        startBlackboardQuiz(items, bookId, allPool);
+      });
     }
 
-    body.querySelectorAll("[data-bb-track]").forEach((btn) => {
+    // 4. Wire shared top/left tabs & window controls (all using Chalkboard Eraser!)
+    topTabsEl.querySelectorAll("[data-bb-track]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextTrack = btn.dataset.bbTrack;
+        if (nextTrack === state.quizTrack && state.blackboard.view === "split") return;
+        stopBlackboardLecture();
+        runBlackboardEraserTransition(() => {
+          syncQuizModeTabs(nextTrack);
+          state.blackboard.view = "split";
+          state.blackboard.quiz = null;
+          state.blackboard.section = "";
+          state.blackboard.pageIndex = 0;
+        });
+      });
+    });
+
+    leftTabsEl.querySelectorAll("[data-bb-sec]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextSec = btn.dataset.bbSec;
+        if (nextSec === state.blackboard.section && state.blackboard.view === "split") return;
+        stopBlackboardLecture();
+        runBlackboardEraserTransition(() => {
+          state.blackboard.section = nextSec;
+          state.blackboard.view = "split";
+          state.blackboard.quiz = null;
+          state.blackboard.pageIndex = 0;
+        });
+      });
+    });
+
+    topbarEl.querySelectorAll("[data-bb-book]").forEach((btn) => {
       btn.addEventListener("click", () => {
         stopBlackboardLecture();
-        syncQuizModeTabs(btn.dataset.bbTrack);
-        state.blackboard.section = "";
-        state.blackboard.pageIndex = 0;
-        renderBlackboardClassroom();
+        runBlackboardEraserTransition(() => {
+          state.blackboard.book = btn.dataset.bbBook;
+          state.blackboard.view = "split";
+          state.blackboard.quiz = null;
+          state.blackboard.section = "";
+          state.blackboard.pageIndex = 0;
+        });
       });
     });
-    body.querySelectorAll("[data-bb-book]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        stopBlackboardLecture();
-        state.blackboard.book = btn.dataset.bbBook;
-        state.blackboard.section = "";
-        state.blackboard.pageIndex = 0;
-        renderBlackboardClassroom();
-      });
-    });
-    body.querySelectorAll("[data-bb-sec]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        stopBlackboardLecture();
-        state.blackboard.section = btn.dataset.bbSec;
-        state.blackboard.pageIndex = 0;
-        renderBlackboardClassroom();
-      });
-    });
-    body.querySelectorAll("[data-bb-select]").forEach((row) => {
-      row.addEventListener("click", () => {
-        stopBlackboardLecture();
-        state.blackboard.pageIndex = Number(row.dataset.bbSelect) || 0;
-        renderBlackboardClassroom();
-      });
-    });
-    body.querySelectorAll("[data-bb-grid-say]").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const it = items[Number(btn.dataset.bbGridSay)];
-        if (it?.word) {
-          HaruPet.performAction("nod");
-          speakWithButtonFeedback(btn, it.word);
-        }
-      });
-    });
-    document.getElementById("bb-spot-meaning")?.addEventListener("click", (e) => {
-      const el = e.currentTarget;
-      if (!el.classList.contains("masked") || !cur) return;
-      el.classList.remove("masked");
-      el.textContent = cur.meaning;
-    });
-    document.getElementById("bb-toggle-mask")?.addEventListener("click", () => {
-      state.blackboard.maskZh = !state.blackboard.maskZh;
-      renderBlackboardClassroom();
-    });
-    document.getElementById("bb-read-word")?.addEventListener("click", (e) => {
-      if (!cur?.word) return;
-      HaruPet.performAction("lecture");
-      speakWithButtonFeedback(e.currentTarget, cur.word);
-    });
-    document.getElementById("bb-read-example")?.addEventListener("click", (e) => {
-      if (!cur?.example) return;
-      HaruPet.performAction("lecture");
-      speakWithButtonFeedback(e.currentTarget, cur.example);
-    });
-    document.getElementById("bb-prev")?.addEventListener("click", () => {
+
+    document.getElementById("bb-exit-quiz")?.addEventListener("click", () => {
       stopBlackboardLecture();
-      if (state.blackboard.pageIndex > 0) {
-        state.blackboard.pageIndex--;
-        renderBlackboardClassroom();
-      }
-    });
-    document.getElementById("bb-next")?.addEventListener("click", () => {
-      stopBlackboardLecture();
-      if (state.blackboard.pageIndex < total - 1) {
-        state.blackboard.pageIndex++;
-        renderBlackboardClassroom();
-      }
-    });
-    document.getElementById("bb-start-quiz")?.addEventListener("click", () => {
-      stopBlackboardLecture();
-      launchQuizSession(items.slice(0, 12), bookId, allPool, { isWarmup: false });
+      runBlackboardEraserTransition(() => {
+        state.blackboard.view = "split";
+        state.blackboard.quiz = null;
+      });
     });
     document.getElementById("bb-shrink-btn")?.addEventListener("click", () => exitBlackboardMode(false));
     document.getElementById("bb-close-btn")?.addEventListener("click", () => closeFloatingPanels());
+  }
+
+  function renderBlackboardQuizStage(stageEl, bq, chapterItems, bookId, allPool) {
+    // Summary view when all questions completed
+    if (bq.index >= bq.questions.length) {
+      const acc = bq.initialCount > 0 ? Math.round((bq.correct / bq.initialCount) * 100) : 100;
+      const uniqueMissed = [];
+      const seenM = new Set();
+      (bq.missed || []).forEach((m) => {
+        const k = (m.word || "").toLowerCase();
+        if (k && !seenM.has(k)) { seenM.add(k); uniqueMissed.push(m); }
+      });
+
+      stageEl.innerHTML = `
+        <div class="bb-quiz-summary">
+          <div class="bb-summary-hero">
+            <div class="bb-summary-score">${bq.correct} / ${bq.initialCount}（${acc}%）</div>
+            <div class="bb-summary-sub">${acc >= 85 ? "太棒了！这一组已经牢牢刻在脑海里了 ✨" : "完成本组测验！把错题再巩固一遍就彻底过关啦"}</div>
+          </div>
+          ${uniqueMissed.length ? `
+            <div class="bb-missed-list">
+              ${uniqueMissed.map((m, idx) => `
+                <div class="bb-missed-row">
+                  <span><strong>${escapeHtml(m.word)}</strong>${m.shortcut ? ` <kbd class="bb-dir-kbd">${escapeHtml(m.shortcut)}</kbd>` : ""} — ${escapeHtml(m.meaning)}</span>
+                  <button type="button" class="bb-page-btn" data-bb-miss-say="${idx}" title="读词">🔊</button>
+                </div>
+              `).join("")}
+            </div>
+          ` : ""}
+          <div class="bb-summary-actions">
+            ${uniqueMissed.length ? `<button type="button" id="bb-retry-missed" class="bb-start-quiz-btn">重练这 ${uniqueMissed.length} 个错题 →</button>` : ""}
+            <button type="button" id="bb-finish-back" class="bb-ghost-btn">← 返回本批词单</button>
+          </div>
+        </div>
+      `;
+
+      stageEl.querySelectorAll("[data-bb-miss-say]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const m = uniqueMissed[Number(btn.dataset.bbMissSay)];
+          if (m?.word) speakWithButtonFeedback(btn, m.word);
+        });
+      });
+      document.getElementById("bb-retry-missed")?.addEventListener("click", () => {
+        startBlackboardQuiz(uniqueMissed, bookId, allPool);
+      });
+      document.getElementById("bb-finish-back")?.addEventListener("click", () => {
+        runBlackboardEraserTransition(() => {
+          state.blackboard.view = "split";
+          state.blackboard.quiz = null;
+        });
+      });
+      return;
+    }
+
+    const cur = bq.questions[bq.index];
+    const letters = ["A", "B", "C", "D"];
+    const opts = bq.options || buildBlackboardQuizOptions(cur, bq.allPool);
+    bq.options = opts;
+
+    stageEl.innerHTML = `
+      <div class="bb-quiz-stage">
+        <div class="bb-quiz-prompt">
+          <div class="bb-quiz-prompt-top">
+            <div class="bb-focus-word-row">
+              <span class="bb-quiz-word">${escapeHtml(cur.word)}</span>
+              ${cur.shortcut ? `<kbd class="bb-keycap">${escapeHtml(cur.shortcut)}</kbd>` : ""}
+              ${cur.phonetic ? `<span class="bb-quiz-sub">${escapeHtml(cur.phonetic)}</span>` : ""}
+            </div>
+            <button type="button" id="bb-quiz-say" class="bb-lecture-pill">🔊 读词</button>
+          </div>
+          ${cur.uiLocation ? `<div class="bb-focus-path">📍 ${escapeHtml(cur.uiLocation)}</div>` : ""}
+          ${cur.example ? `<div class="bb-quiz-sub">例：${escapeHtml(cur.example)}</div>` : ""}
+        </div>
+
+        <div class="bb-quiz-grid-2x2" id="bb-quiz-opts">
+          ${opts.map((optText, idx) => `
+            <button type="button" class="bb-quiz-opt" data-bb-opt="${idx}">
+              <span class="bb-opt-letter">${letters[idx] || idx + 1}</span>
+              <span>${escapeHtml(optText)}</span>
+            </button>
+          `).join("")}
+        </div>
+
+        <div id="bb-quiz-feedback" class="bb-quiz-feedback hidden"></div>
+      </div>
+    `;
+
+    if (state.settings.autoSpeak && cur.word) {
+      VoiceEngine.speak(cur.word, state.settings.voice);
+    }
+
+    document.getElementById("bb-quiz-say")?.addEventListener("click", (e) => {
+      if (cur.word) speakWithButtonFeedback(e.currentTarget, cur.word);
+    });
+
+    const optsWrap = document.getElementById("bb-quiz-opts");
+    const fbEl = document.getElementById("bb-quiz-feedback");
+    const correctAns = String(cur.meaning || "").trim();
+
+    optsWrap?.querySelectorAll("[data-bb-opt]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (bq.answered) return;
+        bq.answered = true;
+        markUserInteraction();
+        recordActiveStudySeconds(20);
+
+        const picked = opts[Number(btn.dataset.bbOpt)];
+        const isCorrect = picked === correctAns;
+        const now = Date.now();
+        const prev = getWordProgress(cur.word);
+
+        optsWrap.querySelectorAll("button").forEach((b, i) => {
+          b.disabled = true;
+          if (opts[i] === correctAns) b.classList.add("correct");
+        });
+
+        if (isCorrect) {
+          bq.correct++;
+          state.stats.totalQuizCorrect++;
+          const nextStreak = (prev?.streak || 0) + 1;
+          upsertWordProgress(cur, {
+            status: nextStreak >= 3 ? "mastered" : "reviewing",
+            streak: nextStreak,
+            correctCount: (prev?.correctCount || 0) + 1,
+            nextReviewAt: now + (nextStreak >= 3 ? SRS_SEVEN_DAYS_MS : SRS_ONE_DAY_MS),
+            lastReviewedAt: new Date().toISOString()
+          });
+          recordDailyStudyLog([cur], todayStr());
+          saveVocabProgress();
+          HaruPet.performAction(nextStreak >= 3 ? "cheer" : "nod");
+
+          if (fbEl) {
+            fbEl.classList.remove("hidden");
+            fbEl.innerHTML = `<span style="color:#6EE7B7;font-weight:700;">✓ 回答正确！${escapeHtml(cur.word)} — ${escapeHtml(correctAns)}</span>`;
+          }
+          setTimeout(() => {
+            if (!state.blackboard.active || state.blackboard.view !== "quiz") return;
+            runBlackboardEraserTransition(() => {
+              bq.index++;
+              bq.answered = false;
+              bq.options = bq.index < bq.questions.length ? buildBlackboardQuizOptions(bq.questions[bq.index], bq.allPool) : [];
+            });
+          }, 680);
+        } else {
+          btn.classList.add("wrong");
+          bq.missed.push(cur);
+          state.stats.totalQuizWrong++;
+          upsertWordProgress(cur, {
+            status: "learning",
+            streak: 0,
+            wrongCount: (prev?.wrongCount || 0) + 1,
+            nextReviewAt: now + SRS_TEN_MIN_MS,
+            lastReviewedAt: new Date().toISOString()
+          });
+          addOrUpdateWeakWord({ ...cur, source: "blackboard_quiz" });
+          saveVocabProgress();
+          saveWeakWords();
+          const isStrict = state.settings?.correctionStyle === "strict";
+          HaruPet.performAction(isStrict ? "strictWarn" : "shake");
+
+          if (fbEl) {
+            fbEl.classList.remove("hidden");
+            fbEl.innerHTML = `
+              <span>${isStrict ? "⚠️ 严格纠错：" : "💡 正确答案："}<strong>${escapeHtml(cur.word)}</strong> — ${escapeHtml(correctAns)}</span>
+              <button type="button" id="bb-quiz-next-btn" class="bb-start-quiz-btn">下一题 →</button>
+            `;
+            document.getElementById("bb-quiz-next-btn")?.addEventListener("click", () => {
+              runBlackboardEraserTransition(() => {
+                bq.index++;
+                bq.answered = false;
+                bq.options = bq.index < bq.questions.length ? buildBlackboardQuizOptions(bq.questions[bq.index], bq.allPool) : [];
+              });
+            });
+          }
+        }
+      });
+    });
   }
 
   async function toggleBlackboardLecture(slideItems) {

@@ -26,7 +26,7 @@ public class TtsService
     private readonly string _cacheDir;
     private readonly ConcurrentDictionary<string, CachedAudio> _memCache = new();
     private readonly ConcurrentDictionary<string, Task<CachedAudio?>> _inflightPrewarm = new();
-    private readonly SemaphoreSlim _prewarmConcurrency = new(3);
+    private readonly SemaphoreSlim _prewarmConcurrency = new(4);
     private readonly SemaphoreSlim _clockSyncLock = new(1, 1);
     private static double _clockSkewSeconds = 0.0;
     private static bool _clockSyncedOnce = false;

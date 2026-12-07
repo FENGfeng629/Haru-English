@@ -3150,8 +3150,9 @@
   function startBlackboardQuiz(items, bookId, allPool) {
     if (!items || !items.length) return;
     const qs = items.slice(0, 12).map((x) => ({ ...x, _isRetry: false }));
+    // Prewarm ALL quiz questions immediately so questions 7..12 never hit a cold WebSocket!
     if (typeof VoiceEngine.prewarm === "function") {
-      VoiceEngine.prewarm(qs.slice(0, 6).map((x) => x.word).filter(Boolean), state.settings.voice);
+      VoiceEngine.prewarm(qs.map((x) => x.word).filter(Boolean), state.settings.voice);
     }
     runBlackboardEraserTransition(() => {
       state.blackboard.view = "quiz";
@@ -3166,7 +3167,7 @@
         bookId: bookId || "all",
         options: buildBlackboardQuizOptions(qs[0], allPool)
       };
-    }, "z", "board");
+    });
   }
 
   function buildDetailFocusHtml(cur, crispFade = false) {
@@ -3429,8 +3430,11 @@
       if (activeDir && typeof activeDir.scrollIntoView === "function") {
         activeDir.scrollIntoView({ behavior: "auto", block: "nearest" });
       }
-      if (cur && typeof VoiceEngine.prewarm === "function") {
-        VoiceEngine.prewarm([cur.word, cur.example].filter(Boolean), state.settings.voice);
+      if (typeof VoiceEngine.prewarm === "function") {
+        // Prewarm the first 12 words of the active chapter so both list clicks & full 12-question quiz play instantly
+        const batchWords = items.slice(0, 12).map((x) => x.word);
+        if (cur?.example) batchWords.push(cur.example);
+        VoiceEngine.prewarm(batchWords.filter(Boolean), state.settings.voice);
       }
 
       // High-frequency word switching: zero-lag instant swap + auto-pronounce English word!
@@ -3631,13 +3635,14 @@
       </div>
     `;
 
-    // Auto-speak word after chalk write settles — and silence chalk SFX so speech is 100% clear
+    // Rolling prewarm upcoming questions + immediate zero-delay pronunciation
+    if (typeof VoiceEngine.prewarm === "function") {
+      const upcoming = bq.questions.slice(bq.index + 1, bq.index + 6).map((x) => x.word).filter(Boolean);
+      if (upcoming.length) VoiceEngine.prewarm(upcoming, state.settings.voice);
+    }
     if (state.settings.autoSpeak && cur.word) {
-      setTimeout(() => {
-        if (!state.blackboard.active || state.blackboard.view !== "quiz") return;
-        stopBlackboardSfx();
-        VoiceEngine.speak(cur.word, state.settings.voice);
-      }, animateWrite ? 190 : 20);
+      stopBlackboardSfx();
+      VoiceEngine.speak(cur.word, state.settings.voice);
     }
 
     document.getElementById("bb-quiz-say")?.addEventListener("click", (e) => {

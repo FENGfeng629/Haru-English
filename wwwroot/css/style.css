@@ -6655,10 +6655,10 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   color: #1F1810;
 }
 
-/* ===== PROTRUDING LEFT SVG BOOKMARK TABS (0px gap — tucked cleanly BEHIND the 6px wood frame!) ===== */
+/* ===== PROTRUDING LEFT SVG BOOKMARK TABS (0px gap — snug against wood frame!) ===== */
 .bb-left-tabs {
   position: absolute;
-  left: -76px;
+  left: -72px;
   top: 24px;
   bottom: 24px;
   width: 96px;
@@ -6677,13 +6677,13 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   height: 34px;
   border: none;
   background: transparent;
-  padding: 0 20px 0 11px;
+  padding: 0 24px 0 10px;
   cursor: pointer;
   outline: none;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
   filter: drop-shadow(-2px 2px 4px rgba(0, 0, 0, 0.18));
 }
 
@@ -6842,26 +6842,25 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   will-change: clip-path, opacity;
 }
 
-/* Synchronized clip-path wipe right behind the moving felt eraser (never vanishes prematurely!) */
-.bb-stage-content.bb-erasing-quick,
-.bb-detail-col.bb-erasing-quick {
-  animation: bbWipeClipQuick 245ms cubic-bezier(0.3, 0.05, 0.25, 1) forwards;
+/* Synchronized 380ms clip-path wipe for Plan B (Enter/Exit Quiz only) */
+.bb-stage-content.bb-erasing-wipe {
+  animation: bbWipeClipPlanB 360ms cubic-bezier(0.32, 0.06, 0.26, 1) forwards;
 }
 
-@keyframes bbWipeClipQuick {
-  0%   { clip-path: inset(0 0 0 0%); }
-  100% { clip-path: inset(0 0 0 100%); }
-}
-
-.bb-stage-content.bb-erasing-z {
-  animation: bbWipeClipZ 480ms cubic-bezier(0.36, 0.06, 0.28, 1) forwards;
-}
-
-@keyframes bbWipeClipZ {
+@keyframes bbWipeClipPlanB {
   0%   { clip-path: inset(0 0 0 0%); opacity: 1; }
-  38%  { clip-path: inset(0 0 0 38%); opacity: 0.88; }
-  70%  { clip-path: inset(0 0 0 74%); opacity: 0.45; }
+  85%  { clip-path: inset(0 0 0 92%); opacity: 0.4; }
   100% { clip-path: inset(0 0 0 100%); opacity: 0; }
+}
+
+/* Crisp 100ms fade for high-frequency zero-lag switching */
+.bb-crisp-in {
+  animation: bbCrispIn 100ms ease-out both;
+}
+
+@keyframes bbCrispIn {
+  0%   { opacity: 0.25; }
+  100% { opacity: 1; }
 }
 
 .bb-eraser-overlay,
@@ -6918,32 +6917,21 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.42));
 }
 
-/* Z-shaped 3-stroke full-board wipe directly over prompt + middle + lower options (~520ms) */
-.bb-eraser-overlay.active-z .bb-eraser-sweep {
-  animation: bbEraserZWipe 520ms cubic-bezier(0.36, 0.06, 0.28, 1) forwards;
+/* Plan B: Single clean 380ms classroom eraser sweep (Enter/Exit Quiz only) */
+.bb-eraser-overlay.active-wipe {
+  opacity: 1;
 }
 
-@keyframes bbEraserZWipe {
-  0%   { transform: translate3d(-110px, 42px, 0) rotate(-10deg); opacity: 0.25; }
-  10%  { opacity: 0.98; }
-  36%  { transform: translate3d(760px, 68px, 0) rotate(8deg); opacity: 0.98; }
-  64%  { transform: translate3d(90px, 215px, 0) rotate(-11deg); opacity: 0.98; }
-  90%  { transform: translate3d(820px, 320px, 0) rotate(6deg); opacity: 0.90; }
-  100% { transform: translate3d(940px, 335px, 0) rotate(0deg); opacity: 0; }
+.bb-eraser-overlay.active-wipe .bb-eraser-sweep {
+  top: 22%;
+  animation: bbEraserPlanBSweep 380ms cubic-bezier(0.32, 0.06, 0.26, 1) forwards;
 }
 
-/* Fast single diagonal sweep directly across prompt & options (~260ms) */
-.bb-eraser-overlay.active-quick .bb-eraser-sweep,
-.bb-detail-eraser-overlay.active-quick .bb-eraser-sweep {
-  top: 20%;
-  animation: bbEraserQuickSweep 260ms cubic-bezier(0.3, 0.05, 0.25, 1) forwards;
-}
-
-@keyframes bbEraserQuickSweep {
-  0%   { transform: translate3d(-100px, 12px, 0) rotate(-8deg); opacity: 0.25; }
-  16%  { opacity: 0.98; }
-  85%  { opacity: 0.90; }
-  100% { transform: translate3d(780px, 110px, 0) rotate(5deg); opacity: 0; }
+@keyframes bbEraserPlanBSweep {
+  0%   { transform: translate3d(-110px, 16px, 0) rotate(-9deg); opacity: 0.25; }
+  14%  { opacity: 0.98; }
+  84%  { opacity: 0.90; }
+  100% { transform: translate3d(880px, 95px, 0) rotate(5deg); opacity: 0; }
 }
 
 /* ===== ANTI-JITTER CSS CLIP-PATH CHALK WRITE-IN (Pre-laid out, 0 line-wrap shift!) ===== */
@@ -7397,12 +7385,12 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   gap: 13px;
   text-align: left;
   min-height: 76px;
-  padding: 20px 22px;
+  padding: 18px 20px;
   border-radius: 16px;
   border: 1px solid rgba(250, 246, 238, 0.14);
   background: rgba(255, 255, 255, 0.04);
   color: #FAF6EE;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;

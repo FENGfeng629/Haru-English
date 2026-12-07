@@ -3075,57 +3075,39 @@
   // - mode="quick" (~260ms 1-stroke diagonal wipe):
   //     scope="detail": only wipes right detail pane (left directory stays rock-steady!)
   //     scope="board": wipes quiz stage for next question
-  function runBlackboardEraserTransition(updateFn, mode = "z", scope = "board") {
+  // Plan B: Single clean 380ms Chalkboard Eraser wipe (ONLY for entering/exiting Quiz)
+  function runBlackboardEraserTransition(updateFn) {
     clearBlackboardEraserTimers();
     const mySeq = ++state.blackboard.eraserSeq;
-    const isZ = mode === "z";
-    const swapDelay = isZ ? 450 : 230;
-    const endDelay = isZ ? 540 : 275;
+    const overlay = document.getElementById("bb-eraser-overlay");
+    const wipeTarget = document.getElementById("bb-stage-content");
 
-    // Immediately interrupt any previous overlay / wipe classes
-    document.getElementById("bb-eraser-overlay")?.classList.remove("active-z", "active-quick");
-    document.getElementById("bb-detail-eraser-overlay")?.classList.remove("active-quick");
-    document.getElementById("bb-stage-content")?.classList.remove("bb-erasing-z", "bb-erasing-quick");
-    document.getElementById("bb-detail-col")?.classList.remove("bb-erasing-z", "bb-erasing-quick");
-
-    const isDetailOnly = !isZ && scope === "detail" && state.blackboard.view === "split";
-    const overlay = isDetailOnly
-      ? document.getElementById("bb-detail-eraser-overlay")
-      : document.getElementById("bb-eraser-overlay");
-    const wipeTarget = isDetailOnly
-      ? document.getElementById("bb-detail-col")
-      : document.getElementById("bb-stage-content");
+    overlay?.classList.remove("active-wipe");
+    wipeTarget?.classList.remove("bb-erasing-wipe");
 
     if (!overlay || !wipeTarget) {
       updateFn();
-      renderBlackboardClassroom(true, false);
+      renderBlackboardClassroom(false, false);
       return;
     }
 
-    playBlackboardEraseSfx(isZ);
+    playBlackboardEraseSfx(false);
     void overlay.offsetWidth;
     void wipeTarget.offsetWidth;
-    wipeTarget.classList.add(isZ ? "bb-erasing-z" : "bb-erasing-quick");
-    overlay.classList.add(isZ ? "active-z" : "active-quick");
+    wipeTarget.classList.add("bb-erasing-wipe");
+    overlay.classList.add("active-wipe");
 
     const tSwap = setTimeout(() => {
       if (state.blackboard.eraserSeq !== mySeq) return;
       updateFn();
-      if (isDetailOnly) {
-        updateBlackboardDetailOnly(true);
-      } else {
-        renderBlackboardClassroom(true, true);
-      }
-      playBlackboardChalkTapSfx();
-    }, swapDelay);
+      renderBlackboardClassroom(false, false);
+    }, 310);
 
     const tDone = setTimeout(() => {
       if (state.blackboard.eraserSeq !== mySeq) return;
-      document.getElementById("bb-eraser-overlay")?.classList.remove("active-z", "active-quick");
-      document.getElementById("bb-detail-eraser-overlay")?.classList.remove("active-quick");
-      document.getElementById("bb-stage-content")?.classList.remove("bb-erasing-z", "bb-erasing-quick");
-      document.getElementById("bb-detail-col")?.classList.remove("bb-erasing-z", "bb-erasing-quick");
-    }, endDelay);
+      document.getElementById("bb-eraser-overlay")?.classList.remove("active-wipe");
+      document.getElementById("bb-stage-content")?.classList.remove("bb-erasing-wipe");
+    }, 395);
 
     state.blackboard.eraserTimers.push(tSwap, tDone);
   }
@@ -3134,29 +3116,32 @@
     const distractors = [];
     const seen = new Set([String(cur.meaning || "").trim()]);
     const curBook = normalizeBookId(cur.bookId || "");
+    const curCat = String(cur.category || cur.uiSection || "").trim().toLowerCase();
     const pool = Array.isArray(allPool) ? allPool : [];
 
-    // 1. Strictly prefer same-bookId entries (e.g. antigravity -> antigravity, blender -> blender, toefl -> toefl)
-    const sameBook = pool.filter((item) => item && item.meaning && normalizeBookId(item.bookId || "") === curBook);
-    const sameBookShuffled = [...sameBook].sort(() => Math.random() - 0.5);
-    for (const item of sameBookShuffled) {
-      const m = String(item.meaning).trim();
-      if (!m || seen.has(m)) continue;
-      seen.add(m);
-      distractors.push(m);
-      if (distractors.length >= 3) break;
-    }
-
-    // 2. Only fall back to other books if current book has < 3 distinct distractors
-    if (distractors.length < 3) {
-      const rest = pool.filter((item) => item && item.meaning && normalizeBookId(item.bookId || "") !== curBook).sort(() => Math.random() - 0.5);
-      for (const item of rest) {
-        const m = String(item.meaning).trim();
+    const pickFrom = (candidates) => {
+      const shuffled = [...candidates].sort(() => Math.random() - 0.5);
+      for (const item of shuffled) {
+        const m = String(item?.meaning || "").trim();
         if (!m || seen.has(m)) continue;
         seen.add(m);
         distractors.push(m);
-        if (distractors.length >= 3) break;
+        if (distractors.length >= 3) return;
       }
+    };
+
+    const sameBook = pool.filter((item) => item && item.meaning && normalizeBookId(item.bookId || "") === curBook);
+    // Tier 1: same bookId + same category/uiSection
+    if (curCat) {
+      pickFrom(sameBook.filter((item) => String(item.category || item.uiSection || "").trim().toLowerCase() === curCat));
+    }
+    // Tier 2: same bookId
+    if (distractors.length < 3) {
+      pickFrom(sameBook);
+    }
+    // Tier 3: fallback only if current book has < 3 distinct distractors
+    if (distractors.length < 3) {
+      pickFrom(pool.filter((item) => item && item.meaning && normalizeBookId(item.bookId || "") !== curBook));
     }
 
     return [String(cur.meaning || "").trim(), ...distractors].sort(() => Math.random() - 0.5);
@@ -3184,16 +3169,13 @@
     }, "z", "board");
   }
 
-  function buildDetailFocusHtml(cur, animateWrite) {
+  function buildDetailFocusHtml(cur, crispFade = false) {
     if (!cur) return `<div class="empty-state" style="color:#FAF6EE">当前章节暂无词条</div>`;
     const maskCls = state.blackboard.maskZh ? "bb-zh-blurred" : "";
-    const w1 = animateWrite ? "bb-write-1" : "";
-    const w2 = animateWrite ? "bb-write-2" : "";
-    const w3 = animateWrite ? "bb-write-3" : "";
     return `
-      <div class="bb-focus-bubble" id="bb-focus-bubble">
+      <div class="bb-focus-bubble ${crispFade ? "bb-crisp-in" : ""}" id="bb-focus-bubble">
         <div class="bb-focus-head">
-          <div class="bb-focus-term-group ${w1}">
+          <div class="bb-focus-term-group">
             <div class="bb-focus-word-row">
               <span class="bb-focus-word">${escapeHtml(cur.word)}</span>
               ${cur.shortcut ? `<kbd class="bb-keycap">${escapeHtml(cur.shortcut)}</kbd>` : ""}
@@ -3205,9 +3187,9 @@
             ${cur.example ? `<button type="button" id="bb-read-example" class="bb-ghost-btn">🔊 读例句</button>` : ""}
           </div>
         </div>
-        <div class="bb-focus-meaning ${maskCls} ${w2}" data-bb-blur-toggle="1" title="${state.blackboard.maskZh ? "点击临时揭晓中文" : ""}">${escapeHtml(cur.meaning)}</div>
+        <div class="bb-focus-meaning ${maskCls}" data-bb-blur-toggle="1" title="${state.blackboard.maskZh ? "点击临时揭晓中文" : ""}">${escapeHtml(cur.meaning)}</div>
         ${cur.example ? `
-          <div class="bb-focus-example ${w3}">
+          <div class="bb-focus-example">
             <div>例：${escapeHtml(cur.example)}</div>
             ${cur.exampleZh ? `<div class="bb-focus-example-zh ${maskCls}" data-bb-blur-toggle="1" title="${state.blackboard.maskZh ? "点击临时揭晓中文" : ""}">${escapeHtml(cur.exampleZh)}</div>` : ""}
           </div>
@@ -3441,15 +3423,14 @@
         VoiceEngine.prewarm([cur.word, cur.example].filter(Boolean), state.settings.voice);
       }
 
-      // Clicking a word in left directory triggers QUICK 260ms right-detail-only erase!
+      // High-frequency word switching: zero-lag instant swap + crisp 100ms fade (no eraser!)
       stageEl.querySelectorAll("[data-bb-dir-idx]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const nextIdx = Number(btn.dataset.bbDirIdx) || 0;
           if (nextIdx === state.blackboard.pageIndex) return;
           stopBlackboardLecture();
-          runBlackboardEraserTransition(() => {
-            state.blackboard.pageIndex = nextIdx;
-          }, "quick", "detail");
+          state.blackboard.pageIndex = nextIdx;
+          updateBlackboardDetailOnly(true);
         });
       });
 
@@ -3471,12 +3452,14 @@
       document.getElementById("bb-prev")?.addEventListener("click", () => {
         if (state.blackboard.pageIndex <= 0) return;
         stopBlackboardLecture();
-        runBlackboardEraserTransition(() => { state.blackboard.pageIndex--; }, "quick", "detail");
+        state.blackboard.pageIndex--;
+        updateBlackboardDetailOnly(true);
       });
       document.getElementById("bb-next")?.addEventListener("click", () => {
         if (state.blackboard.pageIndex >= total - 1) return;
         stopBlackboardLecture();
-        runBlackboardEraserTransition(() => { state.blackboard.pageIndex++; }, "quick", "detail");
+        state.blackboard.pageIndex++;
+        updateBlackboardDetailOnly(true);
       });
       document.getElementById("bb-start-quiz")?.addEventListener("click", () => {
         stopBlackboardLecture();
@@ -3484,19 +3467,18 @@
       });
     }
 
-    // Large cross-section transitions use FULL Z-wipe (~540ms)
+    // High-frequency tab/section switching: instant zero-lag switch (no eraser!)
     topTabsEl.querySelectorAll("[data-bb-track]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextTrack = btn.dataset.bbTrack;
         if (nextTrack === state.quizTrack && state.blackboard.view === "split") return;
         stopBlackboardLecture();
-        runBlackboardEraserTransition(() => {
-          syncQuizModeTabs(nextTrack);
-          state.blackboard.view = "split";
-          state.blackboard.quiz = null;
-          state.blackboard.section = "";
-          state.blackboard.pageIndex = 0;
-        }, "z", "board");
+        syncQuizModeTabs(nextTrack);
+        state.blackboard.view = "split";
+        state.blackboard.quiz = null;
+        state.blackboard.section = "";
+        state.blackboard.pageIndex = 0;
+        renderBlackboardClassroom(false, false);
       });
     });
 
@@ -3505,34 +3487,33 @@
         const nextSec = btn.dataset.bbSec;
         if (nextSec === state.blackboard.section && state.blackboard.view === "split") return;
         stopBlackboardLecture();
-        runBlackboardEraserTransition(() => {
-          state.blackboard.section = nextSec;
-          state.blackboard.view = "split";
-          state.blackboard.quiz = null;
-          state.blackboard.pageIndex = 0;
-        }, "z", "board");
+        state.blackboard.section = nextSec;
+        state.blackboard.view = "split";
+        state.blackboard.quiz = null;
+        state.blackboard.pageIndex = 0;
+        renderBlackboardClassroom(false, false);
       });
     });
 
     topbarEl.querySelectorAll("[data-bb-book]").forEach((btn) => {
       btn.addEventListener("click", () => {
         stopBlackboardLecture();
-        runBlackboardEraserTransition(() => {
-          state.blackboard.book = btn.dataset.bbBook;
-          state.blackboard.view = "split";
-          state.blackboard.quiz = null;
-          state.blackboard.section = "";
-          state.blackboard.pageIndex = 0;
-        }, "z", "board");
+        state.blackboard.book = btn.dataset.bbBook;
+        state.blackboard.view = "split";
+        state.blackboard.quiz = null;
+        state.blackboard.section = "";
+        state.blackboard.pageIndex = 0;
+        renderBlackboardClassroom(false, false);
       });
     });
 
+    // Exit Quiz -> trigger Plan B 380ms eraser transition back to study sheet
     document.getElementById("bb-exit-quiz")?.addEventListener("click", () => {
       stopBlackboardLecture();
       runBlackboardEraserTransition(() => {
         state.blackboard.view = "split";
         state.blackboard.quiz = null;
-      }, "z", "board");
+      });
     });
 
     document.getElementById("bb-sfx-toggle")?.addEventListener("click", (e) => {
@@ -3605,8 +3586,8 @@
     bq.options = opts;
 
     stageEl.innerHTML = `
-      <div class="bb-quiz-stage">
-        <div class="bb-quiz-prompt ${animateWrite ? "bb-write-1" : ""}">
+      <div class="bb-quiz-stage bb-crisp-in">
+        <div class="bb-quiz-prompt">
           <div class="bb-quiz-prompt-top">
             <div class="bb-focus-word-row">
               <span class="bb-quiz-word">${escapeHtml(cur.word)}</span>
@@ -3619,7 +3600,7 @@
           ${cur.example ? `<div class="bb-quiz-sub">例：${escapeHtml(cur.example)}</div>` : ""}
         </div>
 
-        <div class="bb-quiz-grid-2x2 ${animateWrite ? "bb-quiz-opts-fade" : ""}" id="bb-quiz-opts">
+        <div class="bb-quiz-grid-2x2" id="bb-quiz-opts">
           ${opts.map((optText, idx) => `
             <button type="button" class="bb-quiz-opt" data-bb-opt="${idx}">
               <span class="bb-opt-letter">${letters[idx] || idx + 1}</span>
@@ -3685,14 +3666,14 @@
             fbEl.classList.remove("hidden");
             fbEl.innerHTML = `<span style="color:#6EE7B7;font-weight:700;">✓ 回答正确！${escapeHtml(cur.word)} — ${escapeHtml(correctAns)}</span>`;
           }
+          // Plan B: crisp 300ms highlight then instant smooth advance to next question (zero eraser!)
           setTimeout(() => {
             if (!state.blackboard.active || state.blackboard.view !== "quiz") return;
-            runBlackboardEraserTransition(() => {
-              bq.index++;
-              bq.answered = false;
-              bq.options = bq.index < bq.questions.length ? buildBlackboardQuizOptions(bq.questions[bq.index], bq.allPool) : [];
-            }, "quick", "board");
-          }, 640);
+            bq.index++;
+            bq.answered = false;
+            bq.options = bq.index < bq.questions.length ? buildBlackboardQuizOptions(bq.questions[bq.index], bq.allPool) : [];
+            renderBlackboardClassroom(false, false);
+          }, 300);
         } else {
           btn.classList.add("wrong");
           bq.missed.push(cur);
@@ -3717,11 +3698,10 @@
               <button type="button" id="bb-quiz-next-btn" class="bb-start-quiz-btn">下一题 →</button>
             `;
             document.getElementById("bb-quiz-next-btn")?.addEventListener("click", () => {
-              runBlackboardEraserTransition(() => {
-                bq.index++;
-                bq.answered = false;
-                bq.options = bq.index < bq.questions.length ? buildBlackboardQuizOptions(bq.questions[bq.index], bq.allPool) : [];
-              }, "quick", "board");
+              bq.index++;
+              bq.answered = false;
+              bq.options = bq.index < bq.questions.length ? buildBlackboardQuizOptions(bq.questions[bq.index], bq.allPool) : [];
+              renderBlackboardClassroom(false, false);
             });
           }
         }

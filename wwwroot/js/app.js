@@ -3199,7 +3199,7 @@
   }
 
   // Updates ONLY the right detail card + active row + pager (left directory stays 100% still!)
-  function updateBlackboardDetailOnly(animateWrite = true) {
+  function updateBlackboardDetailOnly(crispFade = true, autoSpeakWord = true) {
     const { chapters } = getBlackboardChapters();
     const activeChapter = chapters.find((c) => c.name === state.blackboard.section) || chapters[0];
     const items = activeChapter?.items || [];
@@ -3210,12 +3210,12 @@
     const detailCol = document.getElementById("bb-detail-col");
     const focusWrap = document.getElementById("bb-focus-wrap");
     if (!detailCol || !focusWrap) {
-      renderBlackboardClassroom(animateWrite, false);
+      renderBlackboardClassroom(crispFade, false);
       return;
     }
 
     detailCol.classList.remove("bb-erasing-z", "bb-erasing-quick");
-    focusWrap.innerHTML = buildDetailFocusHtml(cur, animateWrite);
+    focusWrap.innerHTML = buildDetailFocusHtml(cur, crispFade);
 
     // Sync active highlight in left directory without re-rendering left list
     const dirList = document.getElementById("bb-dir-list");
@@ -3235,11 +3235,21 @@
     if (prevBtn) prevBtn.disabled = state.blackboard.pageIndex <= 0;
     if (nextBtn) nextBtn.disabled = state.blackboard.pageIndex >= total - 1;
 
-    if (cur && typeof VoiceEngine.prewarm === "function") {
-      VoiceEngine.prewarm([cur.word, cur.example].filter(Boolean), state.settings.voice);
+    // Prewarm upcoming words so rapid next/click plays instantaneously
+    if (typeof VoiceEngine.prewarm === "function") {
+      const upcoming = items.slice(state.blackboard.pageIndex, state.blackboard.pageIndex + 4).map((x) => x.word);
+      if (cur?.example) upcoming.push(cur.example);
+      VoiceEngine.prewarm(upcoming.filter(Boolean), state.settings.voice);
     }
 
     wireBlackboardDetailEvents(focusWrap, cur);
+
+    // Automatically pronounce the selected English word
+    if (autoSpeakWord && cur?.word) {
+      stopBlackboardSfx();
+      const readBtn = document.getElementById("bb-read-word");
+      speakWithButtonFeedback(readBtn, cur.word);
+    }
   }
 
   function wireBlackboardDetailEvents(container, cur) {
@@ -3423,14 +3433,22 @@
         VoiceEngine.prewarm([cur.word, cur.example].filter(Boolean), state.settings.voice);
       }
 
-      // High-frequency word switching: zero-lag instant swap + crisp 100ms fade (no eraser!)
+      // High-frequency word switching: zero-lag instant swap + auto-pronounce English word!
       stageEl.querySelectorAll("[data-bb-dir-idx]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const nextIdx = Number(btn.dataset.bbDirIdx) || 0;
-          if (nextIdx === state.blackboard.pageIndex) return;
           stopBlackboardLecture();
+          if (nextIdx === state.blackboard.pageIndex) {
+            // Clicking the already-selected word still replays its English pronunciation
+            const sameItem = items[nextIdx];
+            if (sameItem?.word) {
+              stopBlackboardSfx();
+              speakWithButtonFeedback(document.getElementById("bb-read-word"), sameItem.word);
+            }
+            return;
+          }
           state.blackboard.pageIndex = nextIdx;
-          updateBlackboardDetailOnly(true);
+          updateBlackboardDetailOnly(true, true);
         });
       });
 

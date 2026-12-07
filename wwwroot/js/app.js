@@ -3079,32 +3079,33 @@
     clearBlackboardEraserTimers();
     const mySeq = ++state.blackboard.eraserSeq;
     const isZ = mode === "z";
-    const swapDelay = isZ ? 240 : 120;
-    const endDelay = isZ ? 550 : 270;
+    const swapDelay = isZ ? 450 : 230;
+    const endDelay = isZ ? 540 : 275;
 
-    // Immediately interrupt any previous overlay classes
+    // Immediately interrupt any previous overlay / wipe classes
     document.getElementById("bb-eraser-overlay")?.classList.remove("active-z", "active-quick");
     document.getElementById("bb-detail-eraser-overlay")?.classList.remove("active-quick");
-    document.getElementById("bb-stage-content")?.classList.remove("bb-erasing-out");
-    document.getElementById("bb-detail-col")?.classList.remove("bb-erasing-out");
+    document.getElementById("bb-stage-content")?.classList.remove("bb-erasing-z", "bb-erasing-quick");
+    document.getElementById("bb-detail-col")?.classList.remove("bb-erasing-z", "bb-erasing-quick");
 
     const isDetailOnly = !isZ && scope === "detail" && state.blackboard.view === "split";
     const overlay = isDetailOnly
       ? document.getElementById("bb-detail-eraser-overlay")
       : document.getElementById("bb-eraser-overlay");
-    const fadeTarget = isDetailOnly
+    const wipeTarget = isDetailOnly
       ? document.getElementById("bb-detail-col")
       : document.getElementById("bb-stage-content");
 
-    if (!overlay || !fadeTarget) {
+    if (!overlay || !wipeTarget) {
       updateFn();
       renderBlackboardClassroom(true, false);
       return;
     }
 
     playBlackboardEraseSfx(isZ);
-    fadeTarget.classList.add("bb-erasing-out");
     void overlay.offsetWidth;
+    void wipeTarget.offsetWidth;
+    wipeTarget.classList.add(isZ ? "bb-erasing-z" : "bb-erasing-quick");
     overlay.classList.add(isZ ? "active-z" : "active-quick");
 
     const tSwap = setTimeout(() => {
@@ -3122,7 +3123,8 @@
       if (state.blackboard.eraserSeq !== mySeq) return;
       document.getElementById("bb-eraser-overlay")?.classList.remove("active-z", "active-quick");
       document.getElementById("bb-detail-eraser-overlay")?.classList.remove("active-quick");
-      document.getElementById("bb-detail-col")?.classList.remove("bb-erasing-out");
+      document.getElementById("bb-stage-content")?.classList.remove("bb-erasing-z", "bb-erasing-quick");
+      document.getElementById("bb-detail-col")?.classList.remove("bb-erasing-z", "bb-erasing-quick");
     }, endDelay);
 
     state.blackboard.eraserTimers.push(tSwap, tDone);
@@ -3131,16 +3133,33 @@
   function buildBlackboardQuizOptions(cur, allPool) {
     const distractors = [];
     const seen = new Set([String(cur.meaning || "").trim()]);
-    const shuffled = [...(allPool || [])].sort(() => Math.random() - 0.5);
-    for (const item of shuffled) {
-      if (!item || !item.meaning) continue;
+    const curBook = normalizeBookId(cur.bookId || "");
+    const pool = Array.isArray(allPool) ? allPool : [];
+
+    // 1. Strictly prefer same-bookId entries (e.g. antigravity -> antigravity, blender -> blender, toefl -> toefl)
+    const sameBook = pool.filter((item) => item && item.meaning && normalizeBookId(item.bookId || "") === curBook);
+    const sameBookShuffled = [...sameBook].sort(() => Math.random() - 0.5);
+    for (const item of sameBookShuffled) {
       const m = String(item.meaning).trim();
       if (!m || seen.has(m)) continue;
       seen.add(m);
       distractors.push(m);
       if (distractors.length >= 3) break;
     }
-    return [String(cur.meaning).trim(), ...distractors].sort(() => Math.random() - 0.5);
+
+    // 2. Only fall back to other books if current book has < 3 distinct distractors
+    if (distractors.length < 3) {
+      const rest = pool.filter((item) => item && item.meaning && normalizeBookId(item.bookId || "") !== curBook).sort(() => Math.random() - 0.5);
+      for (const item of rest) {
+        const m = String(item.meaning).trim();
+        if (!m || seen.has(m)) continue;
+        seen.add(m);
+        distractors.push(m);
+        if (distractors.length >= 3) break;
+      }
+    }
+
+    return [String(cur.meaning || "").trim(), ...distractors].sort(() => Math.random() - 0.5);
   }
 
   function startBlackboardQuiz(items, bookId, allPool) {
@@ -3213,7 +3232,7 @@
       return;
     }
 
-    detailCol.classList.remove("bb-erasing-out");
+    detailCol.classList.remove("bb-erasing-z", "bb-erasing-quick");
     focusWrap.innerHTML = buildDetailFocusHtml(cur, animateWrite);
 
     // Sync active highlight in left directory without re-rendering left list
@@ -3364,7 +3383,7 @@
       `;
     }
 
-    stageEl.classList.remove("bb-erasing-out");
+    stageEl.classList.remove("bb-erasing-z", "bb-erasing-quick");
 
     if (isQuiz) {
       renderBlackboardQuizStage(stageEl, bq, items, bookId, allPool, animateWrite);

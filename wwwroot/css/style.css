@@ -6514,8 +6514,8 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 
 /* ===== FLAGSHIP MINIMALIST BLACKBOARD CLASSROOM MODE ===== */
 #quiz-panel.blackboard-mode {
-  width: var(--bb-w, 740px);
-  height: var(--bb-h, 488px) !important;
+  width: var(--bb-w, 960px);
+  height: var(--bb-h, 580px) !important;
   max-height: none;
   padding: 6px;
   border: none;
@@ -6524,18 +6524,19 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   background-clip: padding-box;
   box-shadow:
     inset 0 1.5px 2px rgba(255, 225, 190, 0.25),
-    0 24px 56px rgba(0, 0, 0, 0.52),
-    0 8px 18px rgba(0, 0, 0, 0.28);
+    0 26px 62px rgba(0, 0, 0, 0.54),
+    0 8px 20px rgba(0, 0, 0, 0.30);
   color: #F6F5EF;
   position: absolute;
-  right: calc(100% + 26px);
+  /* Negative offset compensates for Haru's ~34px transparent canvas side margin => Haru stands ~10px beside wood frame */
+  right: calc(100% - 22px);
   overflow: visible;
   contain: none;
 }
 
 #pet-anchor.open-right #quiz-panel.blackboard-mode {
   right: auto;
-  left: calc(100% + var(--dock-protrude, 46px) + 22px);
+  left: calc(100% + var(--dock-protrude, 46px) - 18px);
 }
 
 #quiz-panel.blackboard-mode > .card-header,
@@ -6570,8 +6571,8 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
     inset 0 0 0 1px rgba(255, 248, 225, 0.05);
   display: flex;
   flex-direction: column;
-  padding: 16px 20px 14px;
-  gap: 12px;
+  padding: 18px 24px 16px;
+  gap: 14px;
   overflow: hidden;
 }
 
@@ -6579,9 +6580,9 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 .bb-surface::after {
   content: "";
   position: absolute;
-  right: 22px;
-  bottom: 6px;
-  width: 44px;
+  right: 26px;
+  bottom: 7px;
+  width: 48px;
   height: 2.5px;
   border-radius: 99px;
   background: linear-gradient(90deg, rgba(250, 246, 238, 0.72) 0%, rgba(250, 246, 238, 0.72) 66%, transparent 66%, transparent 74%, rgba(253, 224, 71, 0.75) 74%, rgba(253, 224, 71, 0.75) 100%);
@@ -6591,19 +6592,19 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 /* ===== PROTRUDING TOP SVG BOOKMARK TABS (flush tucked behind wood frame) ===== */
 .bb-top-tabs {
   position: absolute;
-  top: -30px;
-  left: 26px;
+  top: -31px;
+  left: 28px;
   display: flex;
   align-items: flex-end;
-  gap: 6px;
+  gap: 7px;
   z-index: 1;
   pointer-events: auto;
 }
 
 .bb-top-tab {
   position: relative;
-  width: 108px;
-  height: 36px;
+  width: 112px;
+  height: 37px;
   border: none;
   background: transparent;
   padding: 0 0 6px;
@@ -6632,7 +6633,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 .bb-top-tab span {
   position: relative;
   z-index: 1;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
   color: #3E372D;
   letter-spacing: 0.3px;
@@ -6654,16 +6655,16 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   color: #1F1810;
 }
 
-/* ===== PROTRUDING LEFT SVG BOOKMARK TABS (0px gap — tucked deeply into wood frame!) ===== */
+/* ===== PROTRUDING LEFT SVG BOOKMARK TABS (0px gap — deeply tucked behind wood frame!) ===== */
 .bb-left-tabs {
   position: absolute;
-  left: -82px;
-  top: 22px;
-  bottom: 22px;
-  width: 94px;
+  left: -78px;
+  top: 24px;
+  bottom: 24px;
+  width: 96px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
   z-index: 1;
   pointer-events: auto;
   justify-content: flex-start;
@@ -6672,11 +6673,11 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 
 .bb-left-tab {
   position: relative;
-  width: 94px;
-  height: 32px;
+  width: 96px;
+  height: 34px;
   border: none;
   background: transparent;
-  padding: 0 16px 0 11px;
+  padding: 0 20px 0 11px;
   cursor: pointer;
   outline: none;
   display: inline-flex;
@@ -6702,7 +6703,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 .bb-left-tab span {
   position: relative;
   z-index: 1;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
   color: #3E372D;
   white-space: nowrap;
@@ -6745,20 +6746,20 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .bb-section-kicker {
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 700;
-  color: rgba(250, 246, 238, 0.78);
+  color: rgba(250, 246, 238, 0.80);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .bb-quiz-badge {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-variant-numeric: tabular-nums;
-  padding: 3px 10px;
+  padding: 3px 11px;
   border-radius: 99px;
   background: rgba(253, 230, 138, 0.14);
   border: 1px solid rgba(253, 230, 138, 0.34);
@@ -6768,16 +6769,16 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 .bb-book-mini-pills {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .bb-book-mini {
-  padding: 3px 9px;
+  padding: 3px 10px;
   border-radius: 99px;
   border: 1px solid rgba(250, 246, 238, 0.16);
   background: rgba(255, 255, 255, 0.04);
   color: rgba(250, 246, 238, 0.72);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
   outline: none;
@@ -6801,12 +6802,12 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 10px;
+  padding: 5px 11px;
   border-radius: 99px;
   border: 1px solid rgba(250, 246, 238, 0.18);
   background: rgba(255, 255, 255, 0.05);
   color: rgba(250, 246, 238, 0.88);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
@@ -6820,73 +6821,76 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   color: #FFFFFF;
 }
 
-.bb-ghost-btn.bb-close-x {
-  width: 26px;
-  height: 26px;
+.bb-ghost-btn.bb-icon-only {
+  width: 28px;
+  height: 28px;
   padding: 0;
   justify-content: center;
 }
 
-/* ===== CHALKBOARD CONTENT STAGE + ERASER TRANSITION ===== */
+.bb-ghost-btn.bb-sfx-muted {
+  opacity: 0.55;
+}
+
+/* ===== DUAL-SPEED CHALKBOARD ERASER OVERLAYS (Pure GPU transform + opacity, zero backdrop-filter) ===== */
 .bb-stage-content {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  transition: opacity 150ms ease;
+  gap: 12px;
+  transition: opacity 140ms ease;
   will-change: opacity;
 }
 
-.bb-stage-content.bb-erasing-out {
-  opacity: 0.06;
+.bb-stage-content.bb-erasing-out,
+.bb-detail-col.bb-erasing-out {
+  opacity: 0.05;
+  transition: opacity 110ms ease;
 }
 
-.bb-stage-content.bb-fading-in {
-  animation: bbChalkFadeIn 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes bbChalkFadeIn {
-  0% { opacity: 0; transform: translate3d(0, 4px, 0); }
-  100% { opacity: 1; transform: translate3d(0, 0, 0); }
-}
-
-.bb-eraser-overlay {
+.bb-eraser-overlay,
+.bb-detail-eraser-overlay {
   position: absolute;
-  inset: 44px 10px 10px 10px;
   pointer-events: none;
   z-index: 25;
   overflow: hidden;
   opacity: 0;
 }
 
-.bb-eraser-overlay.active {
+.bb-eraser-overlay {
+  inset: 46px 8px 8px 8px;
+}
+
+.bb-detail-eraser-overlay {
+  inset: 0;
+  border-radius: 18px;
+}
+
+.bb-eraser-overlay.active-z,
+.bb-eraser-overlay.active-quick,
+.bb-detail-eraser-overlay.active-quick {
   opacity: 1;
 }
 
 .bb-eraser-sweep {
   position: absolute;
   top: 0;
-  bottom: 0;
   left: 0;
   width: 150px;
+  height: 120px;
   display: flex;
   align-items: center;
-  transform: translate3d(-160px, 0, 0);
   will-change: transform, opacity;
-}
-
-.bb-eraser-overlay.active .bb-eraser-sweep {
-  animation: bbEraserSweep 330ms cubic-bezier(0.32, 0.05, 0.28, 1) forwards;
 }
 
 .bb-eraser-trail {
   position: absolute;
-  top: 6%;
-  bottom: 6%;
-  right: 48px;
-  width: 140px;
-  border-radius: 16px;
+  top: 10%;
+  bottom: 10%;
+  right: 46px;
+  width: 150px;
+  border-radius: 18px;
   background: linear-gradient(90deg, transparent 0%, rgba(248, 250, 245, 0.07) 45%, rgba(248, 250, 245, 0.16) 100%);
 }
 
@@ -6894,24 +6898,71 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   position: relative;
   z-index: 2;
   width: 66px;
-  height: 118px;
+  height: 116px;
   margin-left: auto;
   filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.42));
 }
 
-@keyframes bbEraserSweep {
-  0%   { transform: translate3d(-140px, 8px, 0) rotate(-4deg); opacity: 0.2; }
-  14%  { opacity: 0.96; }
-  55%  { transform: translate3d(340px, -10px, 0) rotate(3deg); opacity: 0.96; }
-  88%  { opacity: 0.85; }
-  100% { transform: translate3d(760px, 4px, 0) rotate(-2deg); opacity: 0; }
+/* Z-shaped 3-stroke full-board wipe (~550ms) */
+.bb-eraser-overlay.active-z .bb-eraser-sweep {
+  animation: bbEraserZWipe 540ms cubic-bezier(0.36, 0.06, 0.28, 1) forwards;
+}
+
+@keyframes bbEraserZWipe {
+  0%   { transform: translate3d(-120px, 16px, 0) rotate(-10deg); opacity: 0.25; }
+  10%  { opacity: 0.98; }
+  34%  { transform: translate3d(760px, 32px, 0) rotate(8deg); opacity: 0.98; }
+  62%  { transform: translate3d(80px, 210px, 0) rotate(-12deg); opacity: 0.98; }
+  90%  { transform: translate3d(820px, 320px, 0) rotate(6deg); opacity: 0.90; }
+  100% { transform: translate3d(960px, 340px, 0) rotate(0deg); opacity: 0; }
+}
+
+/* Fast single diagonal sweep (~260ms) for quick word / quiz-question transitions */
+.bb-eraser-overlay.active-quick .bb-eraser-sweep,
+.bb-detail-eraser-overlay.active-quick .bb-eraser-sweep {
+  top: 24%;
+  animation: bbEraserQuickSweep 260ms cubic-bezier(0.3, 0.05, 0.25, 1) forwards;
+}
+
+@keyframes bbEraserQuickSweep {
+  0%   { transform: translate3d(-120px, 18px, 0) rotate(-8deg); opacity: 0.2; }
+  18%  { opacity: 0.96; }
+  85%  { opacity: 0.88; }
+  100% { transform: translate3d(680px, -24px, 0) rotate(5deg); opacity: 0; }
+}
+
+/* ===== ANTI-JITTER CSS CLIP-PATH CHALK WRITE-IN (Pre-laid out, 0 line-wrap shift!) ===== */
+.bb-write-1 {
+  animation: bbChalkWriteReveal 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bb-write-2 {
+  animation: bbChalkWriteReveal 210ms cubic-bezier(0.22, 1, 0.36, 1) 85ms both;
+}
+
+.bb-write-3 {
+  animation: bbChalkWriteReveal 190ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
+}
+
+@keyframes bbChalkWriteReveal {
+  0%   { clip-path: inset(0 100% 0 0); opacity: 0.45; }
+  100% { clip-path: inset(0 0 0 0); opacity: 1; }
+}
+
+.bb-quiz-opts-fade {
+  animation: bbOptsFadeIn 190ms cubic-bezier(0.22, 1, 0.36, 1) 85ms both;
+}
+
+@keyframes bbOptsFadeIn {
+  0%   { opacity: 0; transform: translate3d(0, 6px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 /* ===== SPLIT LAYOUT: LEFT DIRECTORY + RIGHT DETAIL ===== */
 .bb-split {
   display: grid;
-  grid-template-columns: 228px 1fr;
-  gap: 14px;
+  grid-template-columns: 256px 1fr;
+  gap: 18px;
   flex: 1;
   min-height: 0;
 }
@@ -6921,7 +6972,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   flex-direction: column;
   min-height: 0;
   border-right: 1px dashed rgba(250, 246, 238, 0.14);
-  padding-right: 10px;
+  padding-right: 12px;
 }
 
 .bb-dir-list {
@@ -6930,9 +6981,9 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding-right: 4px;
-  padding-bottom: 18px;
+  gap: 6px;
+  padding-right: 5px;
+  padding-bottom: 20px;
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 88%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 88%, transparent 100%);
 }
@@ -6958,7 +7009,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 .bb-dir-item {
   width: 100%;
   text-align: left;
-  padding: 8px 10px;
+  padding: 9px 11px;
   border-radius: 10px;
   border: 1px solid rgba(250, 246, 238, 0.08);
   background: rgba(255, 255, 255, 0.025);
@@ -6988,7 +7039,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .bb-dir-word {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
   color: #FAF8F2;
   white-space: nowrap;
@@ -7001,7 +7052,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .bb-dir-kbd {
-  font-size: 10px;
+  font-size: 10.5px;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-weight: 700;
   color: #FDE047;
@@ -7013,8 +7064,8 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .bb-dir-zh {
-  font-size: 11.5px;
-  color: rgba(186, 230, 253, 0.82);
+  font-size: 12.5px;
+  color: rgba(186, 230, 253, 0.84);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -7035,6 +7086,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .bb-detail-col {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -7053,38 +7105,38 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 .bb-focus-bubble {
   width: 100%;
   border-radius: 20px;
-  padding: 22px 24px 20px;
+  padding: 28px 30px 26px;
   background: radial-gradient(ellipse 90% 62% at 50% 0%, rgba(255, 252, 240, 0.085) 0%, rgba(255, 255, 255, 0.022) 72%);
   border: 1px solid rgba(255, 248, 228, 0.13);
   box-shadow: inset 0 1px 0 rgba(255, 252, 240, 0.10);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 15px;
 }
 
 .bb-focus-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
 }
 
 .bb-focus-term-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
 
 .bb-focus-word-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
 .bb-focus-word {
-  font-size: 28px;
+  font-size: 35px;
   font-weight: 800;
   color: #FAF8F2;
   letter-spacing: 0.3px;
@@ -7096,7 +7148,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 .bb-keycap {
   display: inline-flex;
   align-items: center;
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: 7px;
   background: linear-gradient(180deg, #2D473C 0%, #1E332A 100%);
   border: 1px solid rgba(253, 224, 71, 0.34);
@@ -7105,7 +7157,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
     0 3px 8px rgba(0, 0, 0, 0.36),
     inset 0 1px 0 rgba(255, 255, 255, 0.18);
   color: #FDE047;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-weight: 800;
   letter-spacing: 0.4px;
@@ -7115,14 +7167,14 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
-  color: rgba(250, 246, 238, 0.62);
+  font-size: 13px;
+  color: rgba(250, 246, 238, 0.64);
 }
 
 .bb-speak-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex-shrink: 0;
 }
 
@@ -7130,12 +7182,12 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 6px 12px;
+  padding: 6px 13px;
   border-radius: 99px;
   border: 1px solid rgba(253, 230, 138, 0.40);
   background: rgba(253, 230, 138, 0.14);
   color: #FEF3C7;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
@@ -7150,23 +7202,23 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .bb-focus-meaning {
-  font-size: 16px;
+  font-size: 18.5px;
   font-weight: 600;
   color: #BAE6FD;
   line-height: 1.55;
 }
 
 .bb-focus-example {
-  font-size: 12.5px;
-  color: rgba(250, 246, 238, 0.78);
-  line-height: 1.5;
-  padding-top: 8px;
+  font-size: 14px;
+  color: rgba(250, 246, 238, 0.80);
+  line-height: 1.55;
+  padding-top: 10px;
   border-top: 1px dashed rgba(250, 246, 238, 0.14);
 }
 
 .bb-focus-example-zh {
-  margin-top: 4px;
-  color: rgba(186, 230, 253, 0.76);
+  margin-top: 5px;
+  color: rgba(186, 230, 253, 0.78);
 }
 
 /* ===== BOTTOM FOOTER BAR (Warm Chalk-Yellow Quiz CTA) ===== */
@@ -7175,7 +7227,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-top: 8px;
+  padding-top: 10px;
   border-top: 1px solid rgba(250, 246, 238, 0.10);
   flex-shrink: 0;
 }
@@ -7190,12 +7242,12 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 11px;
+  padding: 5px 12px;
   border-radius: 99px;
   border: 1px solid rgba(250, 246, 238, 0.18);
   background: rgba(255, 255, 255, 0.05);
   color: rgba(250, 246, 238, 0.84);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
@@ -7211,7 +7263,7 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 .bb-footer-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .bb-pager {
@@ -7222,22 +7274,22 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .bb-counter {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-variant-numeric: tabular-nums;
-  color: rgba(250, 246, 238, 0.78);
-  padding: 0 2px;
+  color: rgba(250, 246, 238, 0.80);
+  padding: 0 3px;
 }
 
 .bb-page-btn {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   border: 1px solid rgba(250, 246, 238, 0.18);
   background: rgba(255, 255, 255, 0.06);
   color: #FAF6EE;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 700;
   cursor: pointer;
   display: inline-flex;
@@ -7257,14 +7309,14 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   cursor: not-allowed;
 }
 
-/* Harmonized Warm Chalk-Yellow Translucent CTA (no stark white!) */
+/* Harmonized Warm Chalk-Yellow Translucent CTA */
 .bb-start-quiz-btn {
-  padding: 6px 15px;
+  padding: 7px 16px;
   border-radius: 99px;
   border: 1px solid rgba(253, 230, 138, 0.48);
   background: rgba(253, 230, 138, 0.16);
   color: #FEF3C7;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
@@ -7284,18 +7336,18 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   justify-content: space-between;
 }
 
 .bb-quiz-prompt {
-  border-radius: 18px;
-  padding: 18px 22px;
+  border-radius: 20px;
+  padding: 22px 26px;
   background: radial-gradient(ellipse 90% 62% at 50% 0%, rgba(255, 252, 240, 0.085) 0%, rgba(255, 255, 255, 0.022) 72%);
   border: 1px solid rgba(255, 248, 228, 0.14);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .bb-quiz-prompt-top {
@@ -7306,39 +7358,39 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .bb-quiz-word {
-  font-size: 26px;
+  font-size: 32px;
   font-weight: 800;
   color: #FAF8F2;
   letter-spacing: 0.3px;
 }
 
 .bb-quiz-sub {
-  font-size: 12.5px;
-  color: rgba(250, 246, 238, 0.68);
+  font-size: 13.5px;
+  color: rgba(250, 246, 238, 0.72);
 }
 
 .bb-quiz-grid-2x2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 
 .bb-quiz-opt {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   text-align: left;
-  padding: 13px 14px;
-  border-radius: 14px;
+  padding: 16px 18px;
+  border-radius: 15px;
   border: 1px solid rgba(250, 246, 238, 0.14);
   background: rgba(255, 255, 255, 0.04);
   color: #FAF6EE;
-  font-size: 13.5px;
+  font-size: 15px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
   outline: none;
-  line-height: 1.4;
+  line-height: 1.45;
   transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
@@ -7348,13 +7400,13 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .bb-opt-letter {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(250, 246, 238, 0.20);
   color: rgba(250, 246, 238, 0.85);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
@@ -7389,11 +7441,11 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
 }
 
 .bb-quiz-feedback {
-  padding: 9px 14px;
-  border-radius: 12px;
+  padding: 11px 16px;
+  border-radius: 13px;
   background: rgba(0, 0, 0, 0.24);
   border: 1px solid rgba(250, 246, 238, 0.14);
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: #FAF6EE;
   display: flex;
   align-items: center;
@@ -7406,35 +7458,35 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 14px;
-  padding: 10px 8px;
+  gap: 16px;
+  padding: 12px 10px;
 }
 
 .bb-summary-hero {
   text-align: center;
-  padding: 18px;
+  padding: 22px;
   border-radius: 18px;
   background: radial-gradient(ellipse 90% 60% at 50% 0%, rgba(253, 230, 138, 0.12) 0%, rgba(255, 255, 255, 0.025) 75%);
   border: 1px solid rgba(253, 230, 138, 0.28);
 }
 
 .bb-summary-score {
-  font-size: 32px;
+  font-size: 36px;
   font-weight: 800;
   color: #FEF3C7;
 }
 
 .bb-summary-sub {
-  font-size: 13px;
+  font-size: 14px;
   color: rgba(250, 246, 238, 0.78);
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 .bb-missed-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 150px;
+  gap: 7px;
+  max-height: 185px;
   overflow-y: auto;
 }
 
@@ -7443,18 +7495,18 @@ body[data-theme="dark"] .word-book-tag.dev_compiler {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
-  border-radius: 10px;
+  padding: 9px 14px;
+  border-radius: 11px;
   background: rgba(251, 113, 133, 0.10);
   border: 1px solid rgba(251, 113, 133, 0.24);
-  font-size: 12.5px;
+  font-size: 13.5px;
 }
 
 .bb-summary-actions {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .quiz-strict-warn {

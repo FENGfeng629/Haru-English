@@ -781,15 +781,15 @@
         const { panelW: basePanelW, panelH: basePanelH } = getPanelMetrics(activeScale);
         const panelW = isBlackboard ? (state.blackboard.width + 20) : (basePanelW + 18);
         const panelH = isBlackboard ? (state.blackboard.height + 24) : (Math.max(basePanelH, 428) + 22);
-        const leftTabPad = isBlackboard ? 94 : 0;
-        const topTabPad = isBlackboard ? 40 : 0;
+        const leftTabPad = isBlackboard ? 90 : 0;
+        const topTabPad = isBlackboard ? 42 : 0;
         if (openRight) {
-          maxX = Math.max(maxX, petX + petW + dockW + panelW + (isBlackboard ? 30 : 16));
+          maxX = Math.max(maxX, petX + petW + dockW + panelW - (isBlackboard ? 12 : -16));
           if (isBlackboard) minX = Math.min(minX, petX - 10);
         } else if (flipLeft) {
-          minX = Math.min(minX, petX - dockW - panelW - (isBlackboard ? 22 : 8) - leftTabPad);
+          minX = Math.min(minX, petX - dockW - panelW - (isBlackboard ? 8 : 8) - leftTabPad);
         } else {
-          minX = Math.min(minX, petX - (isBlackboard ? 34 : 18) - panelW - leftTabPad);
+          minX = Math.min(minX, petX + (isBlackboard ? 18 : -18) - panelW - leftTabPad);
         }
         minY = Math.min(minY, petY + petH - panelH - 18 - topTabPad);
       }
@@ -1797,6 +1797,7 @@
 
   async function speakWithButtonFeedback(btn, text) {
     if (!text) return;
+    if (typeof stopBlackboardSfx === "function") stopBlackboardSfx();
     if (btn) {
       btn.classList.add("is-speaking");
       btn.blur();
@@ -2820,11 +2821,12 @@
     // Save Haru's original position so exiting blackboard smoothly restores her spot
     state.blackboard.savedPetPos = { x: state.petPos.x, y: state.petPos.y };
 
-    // Calculate responsive classroom blackboard size leaving room for protruding tabs + extra Haru breathing gap
-    const leftTabReserve = 96;
-    const gap = 32;
-    const bbW = Math.round(Math.max(560, Math.min(740, workW - petW - dockW - leftTabReserve - gap - 56)));
-    const bbH = Math.round(Math.max(420, Math.min(488, workH - 104)));
+    // Responsive enlarged classroom blackboard (~56% screen width, ~62% screen height; ~960x580 on 1080p/2K)
+    const leftTabReserve = 86;
+    const visualOverlap = -22; // compensates for Haru's ~34px transparent canvas side margin => ~10px real visual gap
+    const maxAvailW = workW - petW - dockW - leftTabReserve - 36;
+    const bbW = Math.round(Math.max(700, Math.min(980, Math.min(workW * 0.56, maxAvailW))));
+    const bbH = Math.round(Math.max(470, Math.min(600, Math.min(workH * 0.62, workH - 96))));
     state.blackboard.width = bbW;
     state.blackboard.height = bbH;
     state.blackboard.active = true;
@@ -2837,14 +2839,14 @@
     document.getElementById("quiz-panel")?.classList.add("blackboard-mode");
     updateBlackboardToggleButton();
 
-    // Position Haru cleanly on the right of the centered blackboard with extra 14px breathing room
-    const totalW = leftTabReserve + bbW + gap + petW + dockW;
+    // Position Haru closely beside the right wood border (~10px visual gap)
+    const totalW = leftTabReserve + bbW + visualOverlap + petW + dockW;
     const classroomLeft = Math.max(16, Math.round((workW - totalW) / 2)) + leftTabReserve;
-    const rightSpaceOk = (classroomLeft + bbW + gap + petW + dockW) <= (workW - 14);
+    const rightSpaceOk = (classroomLeft + bbW + visualOverlap + petW + dockW) <= (workW - 10);
     const targetPetX = rightSpaceOk
-      ? Math.round(classroomLeft + bbW + gap)
-      : Math.max(20, Math.round(classroomLeft - leftTabReserve));
-    const targetPetY = Math.max(54, Math.min(workH - petH - 22, Math.round((workH - Math.max(bbH, petH)) / 2 + Math.max(0, bbH - petH))));
+      ? Math.round(classroomLeft + bbW + visualOverlap)
+      : Math.max(16, Math.round(classroomLeft - leftTabReserve));
+    const targetPetY = Math.max(54, Math.min(workH - petH - 18, Math.round((workH - Math.max(bbH, petH)) / 2 + Math.max(0, bbH - petH))));
 
     const anchor = document.getElementById("pet-anchor");
     if (anchor) {
@@ -2916,22 +2918,143 @@
     return { chapters, allPool, bookId: curBook, showBookPills: false, books };
   }
 
-  const BB_TOP_TAB_SVG = `<svg viewBox="0 0 108 36" preserveAspectRatio="none" aria-hidden="true"><path d="M 3,36 C 9,36 12,26 15,9 C 17,2.5 21,0 28,0 L 80,0 C 87,0 91,2.5 93,9 C 96,26 99,36 105,36 Z"/></svg>`;
-  const BB_LEFT_TAB_SVG = `<svg viewBox="0 0 94 32" preserveAspectRatio="none" aria-hidden="true"><path d="M 94,0 L 18,0 C 8,0 2,5 0.6,13.5 C 0,15.5 0,16.5 0.6,18.5 C 2,27 8,32 18,32 L 94,32 Z"/></svg>`;
+  const BB_TOP_TAB_SVG = `<svg viewBox="0 0 112 37" preserveAspectRatio="none" aria-hidden="true"><path d="M 3,37 C 9,37 12,27 15,9 C 17,2.5 21,0 28,0 L 84,0 C 91,0 95,2.5 97,9 C 100,27 103,37 109,37 Z"/></svg>`;
+  const BB_LEFT_TAB_SVG = `<svg viewBox="0 0 96 34" preserveAspectRatio="none" aria-hidden="true"><path d="M 96,0 L 18,0 C 8,0 2,5 0.6,14 C 0,16 0,18 0.6,20 C 2,29 8,34 18,34 L 96,34 Z"/></svg>`;
   const BB_ERASER_SVG = `
-    <svg class="bb-eraser-svg" viewBox="0 0 66 118" fill="none" aria-hidden="true">
-      <rect x="6" y="6" width="22" height="106" rx="6" fill="#2A2623" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
-      <rect x="10" y="10" width="6" height="98" rx="3" fill="rgba(250,246,238,0.18)"/>
-      <rect x="24" y="4" width="34" height="110" rx="8" fill="url(#bbWoodGrad)" stroke="#4A2611" stroke-width="1.2"/>
-      <rect x="30" y="12" width="6" height="94" rx="3" fill="rgba(255,230,198,0.22)"/>
+    <svg class="bb-eraser-svg" viewBox="0 0 66 116" fill="none" aria-hidden="true">
+      <rect x="6" y="6" width="22" height="104" rx="6" fill="#2A2623" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+      <rect x="10" y="10" width="6" height="96" rx="3" fill="rgba(250,246,238,0.18)"/>
+      <rect x="24" y="4" width="34" height="108" rx="8" fill="url(#bbWoodGrad)" stroke="#4A2611" stroke-width="1.2"/>
+      <rect x="30" y="12" width="6" height="92" rx="3" fill="rgba(255,230,198,0.22)"/>
       <defs>
-        <linearGradient id="bbWoodGrad" x1="24" y1="4" x2="58" y2="114" gradientUnits="userSpaceOnUse">
+        <linearGradient id="bbWoodGrad" x1="24" y1="4" x2="58" y2="112" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#A86B3E"/>
           <stop offset="55%" stop-color="#7B4522"/>
           <stop offset="100%" stop-color="#532B12"/>
         </linearGradient>
       </defs>
     </svg>`;
+  const BB_SFX_ON_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+  const BB_SFX_OFF_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg>`;
+
+  // Gentle Web Audio Chalk & Felt-Eraser SFX (low volume 16%, warm low-pass filtered, zero harsh frequencies)
+  let bbSfxCtx = null;
+  let bbActiveSfxNodes = [];
+
+  function isBlackboardSfxMuted() {
+    try { return localStorage.getItem("harumate_bb_sfx_muted") === "1"; } catch { return false; }
+  }
+
+  function setBlackboardSfxMuted(muted) {
+    try { localStorage.setItem("harumate_bb_sfx_muted", muted ? "1" : "0"); } catch {}
+    if (muted) stopBlackboardSfx();
+  }
+
+  function getBbSfxContext() {
+    if (!bbSfxCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      bbSfxCtx = new AC();
+    }
+    if (bbSfxCtx.state === "suspended") {
+      try { bbSfxCtx.resume(); } catch {}
+    }
+    return bbSfxCtx;
+  }
+
+  function stopBlackboardSfx() {
+    bbActiveSfxNodes.forEach((n) => {
+      try { if (n.gain) n.gain.setTargetAtTime(0.0001, bbSfxCtx.currentTime, 0.012); } catch {}
+      try { if (n.src) n.src.stop(bbSfxCtx.currentTime + 0.03); } catch {}
+    });
+    bbActiveSfxNodes = [];
+  }
+
+  function playBlackboardEraseSfx(isFullZ = false) {
+    if (isBlackboardSfxMuted()) return;
+    const ctx = getBbSfxContext();
+    if (!ctx) return;
+    stopBlackboardSfx();
+    try {
+      const dur = isFullZ ? 0.48 : 0.21;
+      const sampleRate = ctx.sampleRate;
+      const len = Math.floor(sampleRate * dur);
+      const buf = ctx.createBuffer(1, len, sampleRate);
+      const data = buf.getChannelData(0);
+      // Warm brown/pink-tinted noise (soft felt cloth, never harsh white hiss)
+      let lastOut = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        lastOut = (lastOut + 0.08 * white) / 1.08;
+        data[i] = lastOut * 2.4;
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 540;
+      bp.Q.value = 0.75;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 1150;
+
+      const gain = ctx.createGain();
+      const t0 = ctx.currentTime;
+      gain.gain.setValueAtTime(0.001, t0);
+      if (isFullZ) {
+        // 3 gentle rhythmic felt swooshes matching the Z trajectory
+        gain.gain.linearRampToValueAtTime(0.17, t0 + 0.06);
+        gain.gain.linearRampToValueAtTime(0.04, t0 + 0.16);
+        gain.gain.linearRampToValueAtTime(0.16, t0 + 0.25);
+        gain.gain.linearRampToValueAtTime(0.04, t0 + 0.34);
+        gain.gain.linearRampToValueAtTime(0.15, t0 + 0.40);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      } else {
+        gain.gain.linearRampToValueAtTime(0.15, t0 + 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      }
+
+      src.connect(bp);
+      bp.connect(lp);
+      lp.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(t0);
+      src.stop(t0 + dur + 0.02);
+      bbActiveSfxNodes.push({ src, gain: gain.gain });
+    } catch {}
+  }
+
+  function playBlackboardChalkTapSfx() {
+    if (isBlackboardSfxMuted()) return;
+    const ctx = getBbSfxContext();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime;
+      const offsets = [0, 0.075, 0.15];
+      offsets.forEach((off, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const lp = ctx.createBiquadFilter();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(760 + idx * 90 + Math.random() * 60, t0 + off);
+        osc.frequency.exponentialRampToValueAtTime(340, t0 + off + 0.022);
+        lp.type = "lowpass";
+        lp.frequency.value = 1250;
+        gain.gain.setValueAtTime(0.001, t0 + off);
+        gain.gain.linearRampToValueAtTime(0.10, t0 + off + 0.004);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + off + 0.026);
+        osc.connect(lp);
+        lp.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0 + off);
+        osc.stop(t0 + off + 0.03);
+        bbActiveSfxNodes.push({ src: osc, gain: gain.gain });
+      });
+    } catch {}
+  }
 
   function formatShortTabLabel(name) {
     return String(name || "")
@@ -2947,35 +3070,60 @@
     }
   }
 
-  // Smooth 330ms Chalkboard Eraser wipe transition (pure transform + opacity, zero backdrop-filter, rapid-click safe)
-  function runBlackboardEraserTransition(updateFn) {
+  // Dual-speed interruptible Chalkboard Eraser transition:
+  // - mode="z" (~540ms 3-stroke Z wipe across full board): top tabs, left chapters, book switch, enter/exit Quiz
+  // - mode="quick" (~260ms 1-stroke diagonal wipe):
+  //     scope="detail": only wipes right detail pane (left directory stays rock-steady!)
+  //     scope="board": wipes quiz stage for next question
+  function runBlackboardEraserTransition(updateFn, mode = "z", scope = "board") {
     clearBlackboardEraserTimers();
     const mySeq = ++state.blackboard.eraserSeq;
-    const overlay = document.getElementById("bb-eraser-overlay");
-    const stage = document.getElementById("bb-stage-content");
+    const isZ = mode === "z";
+    const swapDelay = isZ ? 240 : 120;
+    const endDelay = isZ ? 550 : 270;
 
-    if (!overlay || !stage) {
+    // Immediately interrupt any previous overlay classes
+    document.getElementById("bb-eraser-overlay")?.classList.remove("active-z", "active-quick");
+    document.getElementById("bb-detail-eraser-overlay")?.classList.remove("active-quick");
+    document.getElementById("bb-stage-content")?.classList.remove("bb-erasing-out");
+    document.getElementById("bb-detail-col")?.classList.remove("bb-erasing-out");
+
+    const isDetailOnly = !isZ && scope === "detail" && state.blackboard.view === "split";
+    const overlay = isDetailOnly
+      ? document.getElementById("bb-detail-eraser-overlay")
+      : document.getElementById("bb-eraser-overlay");
+    const fadeTarget = isDetailOnly
+      ? document.getElementById("bb-detail-col")
+      : document.getElementById("bb-stage-content");
+
+    if (!overlay || !fadeTarget) {
       updateFn();
-      renderBlackboardClassroom(true);
+      renderBlackboardClassroom(true, false);
       return;
     }
 
-    stage.classList.remove("bb-fading-in");
-    stage.classList.add("bb-erasing-out");
-    overlay.classList.remove("active");
-    void overlay.offsetWidth; // trigger clean GPU animation restart
-    overlay.classList.add("active");
+    playBlackboardEraseSfx(isZ);
+    fadeTarget.classList.add("bb-erasing-out");
+    void overlay.offsetWidth;
+    overlay.classList.add(isZ ? "active-z" : "active-quick");
 
     const tSwap = setTimeout(() => {
       if (state.blackboard.eraserSeq !== mySeq) return;
       updateFn();
-      renderBlackboardClassroom(true);
-    }, 155);
+      if (isDetailOnly) {
+        updateBlackboardDetailOnly(true);
+      } else {
+        renderBlackboardClassroom(true, true);
+      }
+      playBlackboardChalkTapSfx();
+    }, swapDelay);
 
     const tDone = setTimeout(() => {
       if (state.blackboard.eraserSeq !== mySeq) return;
-      document.getElementById("bb-eraser-overlay")?.classList.remove("active");
-    }, 345);
+      document.getElementById("bb-eraser-overlay")?.classList.remove("active-z", "active-quick");
+      document.getElementById("bb-detail-eraser-overlay")?.classList.remove("active-quick");
+      document.getElementById("bb-detail-col")?.classList.remove("bb-erasing-out");
+    }, endDelay);
 
     state.blackboard.eraserTimers.push(tSwap, tDone);
   }
@@ -2992,8 +3140,7 @@
       distractors.push(m);
       if (distractors.length >= 3) break;
     }
-    const opts = [String(cur.meaning).trim(), ...distractors].sort(() => Math.random() - 0.5);
-    return opts;
+    return [String(cur.meaning).trim(), ...distractors].sort(() => Math.random() - 0.5);
   }
 
   function startBlackboardQuiz(items, bookId, allPool) {
@@ -3015,10 +3162,108 @@
         bookId: bookId || "all",
         options: buildBlackboardQuizOptions(qs[0], allPool)
       };
+    }, "z", "board");
+  }
+
+  function buildDetailFocusHtml(cur, animateWrite) {
+    if (!cur) return `<div class="empty-state" style="color:#FAF6EE">当前章节暂无词条</div>`;
+    const maskCls = state.blackboard.maskZh ? "bb-zh-blurred" : "";
+    const w1 = animateWrite ? "bb-write-1" : "";
+    const w2 = animateWrite ? "bb-write-2" : "";
+    const w3 = animateWrite ? "bb-write-3" : "";
+    return `
+      <div class="bb-focus-bubble" id="bb-focus-bubble">
+        <div class="bb-focus-head">
+          <div class="bb-focus-term-group ${w1}">
+            <div class="bb-focus-word-row">
+              <span class="bb-focus-word">${escapeHtml(cur.word)}</span>
+              ${cur.shortcut ? `<kbd class="bb-keycap">${escapeHtml(cur.shortcut)}</kbd>` : ""}
+            </div>
+            ${cur.uiLocation ? `<div class="bb-focus-path">📍 ${escapeHtml(cur.uiLocation)}</div>` : ""}
+          </div>
+          <div class="bb-speak-actions">
+            <button type="button" id="bb-read-word" class="bb-lecture-pill">🔊 读词</button>
+            ${cur.example ? `<button type="button" id="bb-read-example" class="bb-ghost-btn">🔊 读例句</button>` : ""}
+          </div>
+        </div>
+        <div class="bb-focus-meaning ${maskCls} ${w2}" data-bb-blur-toggle="1" title="${state.blackboard.maskZh ? "点击临时揭晓中文" : ""}">${escapeHtml(cur.meaning)}</div>
+        ${cur.example ? `
+          <div class="bb-focus-example ${w3}">
+            <div>例：${escapeHtml(cur.example)}</div>
+            ${cur.exampleZh ? `<div class="bb-focus-example-zh ${maskCls}" data-bb-blur-toggle="1" title="${state.blackboard.maskZh ? "点击临时揭晓中文" : ""}">${escapeHtml(cur.exampleZh)}</div>` : ""}
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  // Updates ONLY the right detail card + active row + pager (left directory stays 100% still!)
+  function updateBlackboardDetailOnly(animateWrite = true) {
+    const { chapters } = getBlackboardChapters();
+    const activeChapter = chapters.find((c) => c.name === state.blackboard.section) || chapters[0];
+    const items = activeChapter?.items || [];
+    const total = Math.max(1, items.length);
+    state.blackboard.pageIndex = Math.max(0, Math.min(state.blackboard.pageIndex, total - 1));
+    const cur = items[state.blackboard.pageIndex] || items[0];
+
+    const detailCol = document.getElementById("bb-detail-col");
+    const focusWrap = document.getElementById("bb-focus-wrap");
+    if (!detailCol || !focusWrap) {
+      renderBlackboardClassroom(animateWrite, false);
+      return;
+    }
+
+    detailCol.classList.remove("bb-erasing-out");
+    focusWrap.innerHTML = buildDetailFocusHtml(cur, animateWrite);
+
+    // Sync active highlight in left directory without re-rendering left list
+    const dirList = document.getElementById("bb-dir-list");
+    dirList?.querySelectorAll("[data-bb-dir-idx]").forEach((el) => {
+      const isAct = Number(el.dataset.bbDirIdx) === state.blackboard.pageIndex;
+      el.classList.toggle("active", isAct);
+      if (isAct && typeof el.scrollIntoView === "function") {
+        el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
+
+    // Sync counter & pager disabled state
+    const counter = document.getElementById("bb-counter");
+    if (counter) counter.textContent = `${state.blackboard.pageIndex + 1} / ${total}`;
+    const prevBtn = document.getElementById("bb-prev");
+    const nextBtn = document.getElementById("bb-next");
+    if (prevBtn) prevBtn.disabled = state.blackboard.pageIndex <= 0;
+    if (nextBtn) nextBtn.disabled = state.blackboard.pageIndex >= total - 1;
+
+    if (cur && typeof VoiceEngine.prewarm === "function") {
+      VoiceEngine.prewarm([cur.word, cur.example].filter(Boolean), state.settings.voice);
+    }
+
+    wireBlackboardDetailEvents(focusWrap, cur);
+  }
+
+  function wireBlackboardDetailEvents(container, cur) {
+    container.querySelectorAll("[data-bb-blur-toggle]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        if (!el.classList.contains("bb-zh-blurred")) return;
+        e.stopPropagation();
+        el.classList.toggle("revealed");
+      });
+    });
+    document.getElementById("bb-read-word")?.addEventListener("click", (e) => {
+      if (!cur?.word) return;
+      stopBlackboardSfx();
+      HaruPet.performAction("lecture");
+      speakWithButtonFeedback(e.currentTarget, cur.word);
+    });
+    document.getElementById("bb-read-example")?.addEventListener("click", (e) => {
+      if (!cur?.example) return;
+      stopBlackboardSfx();
+      HaruPet.performAction("lecture");
+      speakWithButtonFeedback(e.currentTarget, cur.example);
     });
   }
 
-  function renderBlackboardClassroom(fadeIn = false) {
+  function renderBlackboardClassroom(animateWrite = false, _fromErase = false) {
     const body = document.getElementById("quiz-body");
     if (!body) return;
     document.getElementById("btn-header-restudy")?.classList.add("hidden");
@@ -3044,8 +3289,8 @@
 
     const isQuiz = state.blackboard.view === "quiz" && !!state.blackboard.quiz;
     const bq = state.blackboard.quiz;
+    const sfxMuted = isBlackboardSfxMuted();
 
-    // Ensure outer chalkboard shell & persistent eraser overlay exist so eraser sweeps seamlessly without DOM flicker
     let surface = body.querySelector(".bb-surface");
     if (!surface) {
       body.innerHTML = `
@@ -3070,7 +3315,6 @@
     const stageEl = document.getElementById("bb-stage-content");
     if (!topTabsEl || !leftTabsEl || !topbarEl || !stageEl) return;
 
-    // 1. Update protruding top & left SVG bookmark tabs
     topTabsEl.innerHTML = topTabs.map((t) => `
       <button type="button" class="bb-top-tab ${state.quizTrack === t.id ? "active" : ""}" data-bb-track="${t.id}" role="tab">
         ${BB_TOP_TAB_SVG}
@@ -3085,7 +3329,16 @@
       </button>
     `).join("");
 
-    // 2. Update in-board topbar (Quiz mode vs Split Study mode)
+    const rightControlsHtml = `
+      <div class="bb-topbar-right">
+        <button type="button" id="bb-sfx-toggle" class="bb-ghost-btn bb-icon-only ${sfxMuted ? "bb-sfx-muted" : ""}" title="${sfxMuted ? "开启黑板音效" : "静音黑板音效"}" aria-label="黑板音效开关">
+          ${sfxMuted ? BB_SFX_OFF_SVG : BB_SFX_ON_SVG}
+        </button>
+        <button type="button" id="bb-shrink-btn" class="bb-ghost-btn" title="退出黑板模式，收回小窗">⤡ 收回小窗</button>
+        <button type="button" id="bb-close-btn" class="bb-ghost-btn bb-icon-only" title="关闭">×</button>
+      </div>
+    `;
+
     if (isQuiz) {
       const doneQuiz = bq.index >= bq.questions.length;
       const badgeText = doneQuiz ? "测验完成" : `测验 · ${bq.index + 1} / ${bq.questions.length}`;
@@ -3094,10 +3347,7 @@
           <button type="button" id="bb-exit-quiz" class="bb-ghost-btn">← 退出测验</button>
           <span class="bb-quiz-badge">${badgeText}</span>
         </div>
-        <div class="bb-topbar-right">
-          <button type="button" id="bb-shrink-btn" class="bb-ghost-btn" title="退出黑板模式，收回小窗">⤡ 收回小窗</button>
-          <button type="button" id="bb-close-btn" class="bb-ghost-btn bb-close-x" title="关闭">×</button>
-        </div>
+        ${rightControlsHtml}
       `;
     } else {
       const bookPillsHtml = showBookPills
@@ -3110,22 +3360,14 @@
           <span class="bb-section-kicker">${escapeHtml(activeChapter.name)}</span>
           ${bookPillsHtml}
         </div>
-        <div class="bb-topbar-right">
-          <button type="button" id="bb-shrink-btn" class="bb-ghost-btn" title="退出黑板模式，收回小窗">⤡ 收回小窗</button>
-          <button type="button" id="bb-close-btn" class="bb-ghost-btn bb-close-x" title="关闭">×</button>
-        </div>
+        ${rightControlsHtml}
       `;
     }
 
-    // 3. Render main chalkboard stage content
-    stageEl.classList.remove("bb-erasing-out", "bb-fading-in");
-    if (fadeIn) {
-      void stageEl.offsetWidth;
-      stageEl.classList.add("bb-fading-in");
-    }
+    stageEl.classList.remove("bb-erasing-out");
 
     if (isQuiz) {
-      renderBlackboardQuizStage(stageEl, bq, items, bookId, allPool);
+      renderBlackboardQuizStage(stageEl, bq, items, bookId, allPool, animateWrite);
     } else {
       const maskCls = state.blackboard.maskZh ? "bb-zh-blurred" : "";
       stageEl.innerHTML = `
@@ -3144,32 +3386,15 @@
             </div>
           </div>
 
-          <div class="bb-detail-col">
-            <div class="bb-focus-wrap">
-              ${cur ? `
-                <div class="bb-focus-bubble" id="bb-focus-bubble">
-                  <div class="bb-focus-head">
-                    <div class="bb-focus-term-group">
-                      <div class="bb-focus-word-row">
-                        <span class="bb-focus-word">${escapeHtml(cur.word)}</span>
-                        ${cur.shortcut ? `<kbd class="bb-keycap">${escapeHtml(cur.shortcut)}</kbd>` : ""}
-                      </div>
-                      ${cur.uiLocation ? `<div class="bb-focus-path">📍 ${escapeHtml(cur.uiLocation)}</div>` : ""}
-                    </div>
-                    <div class="bb-speak-actions">
-                      <button type="button" id="bb-read-word" class="bb-lecture-pill">🔊 读词</button>
-                      ${cur.example ? `<button type="button" id="bb-read-example" class="bb-ghost-btn">🔊 读例句</button>` : ""}
-                    </div>
-                  </div>
-                  <div class="bb-focus-meaning ${maskCls}" data-bb-blur-toggle="1" title="${state.blackboard.maskZh ? "点击临时揭晓中文" : ""}">${escapeHtml(cur.meaning)}</div>
-                  ${cur.example ? `
-                    <div class="bb-focus-example">
-                      <div>例：${escapeHtml(cur.example)}</div>
-                      ${cur.exampleZh ? `<div class="bb-focus-example-zh ${maskCls}" data-bb-blur-toggle="1" title="${state.blackboard.maskZh ? "点击临时揭晓中文" : ""}">${escapeHtml(cur.exampleZh)}</div>` : ""}
-                    </div>
-                  ` : ""}
-                </div>
-              ` : `<div class="empty-state" style="color:#FAF6EE">当前章节暂无词条</div>`}
+          <div class="bb-detail-col" id="bb-detail-col">
+            <div class="bb-focus-wrap" id="bb-focus-wrap">
+              ${buildDetailFocusHtml(cur, animateWrite)}
+            </div>
+            <div class="bb-detail-eraser-overlay" id="bb-detail-eraser-overlay">
+              <div class="bb-eraser-sweep">
+                <div class="bb-eraser-trail"></div>
+                ${BB_ERASER_SVG}
+              </div>
             </div>
           </div>
         </div>
@@ -3180,7 +3405,7 @@
           </div>
           <div class="bb-footer-right">
             <div class="bb-pager">
-              <span class="bb-counter">${state.blackboard.pageIndex + 1} / ${total}</span>
+              <span class="bb-counter" id="bb-counter">${state.blackboard.pageIndex + 1} / ${total}</span>
               <button type="button" id="bb-prev" class="bb-page-btn" ${state.blackboard.pageIndex <= 0 ? "disabled" : ""} title="上一条">←</button>
               <button type="button" id="bb-next" class="bb-page-btn" ${state.blackboard.pageIndex >= total - 1 ? "disabled" : ""} title="下一条">→</button>
             </div>
@@ -3197,7 +3422,7 @@
         VoiceEngine.prewarm([cur.word, cur.example].filter(Boolean), state.settings.voice);
       }
 
-      // Wire left directory word selection (with Chalkboard Eraser!)
+      // Clicking a word in left directory triggers QUICK 260ms right-detail-only erase!
       stageEl.querySelectorAll("[data-bb-dir-idx]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const nextIdx = Number(btn.dataset.bbDirIdx) || 0;
@@ -3205,12 +3430,11 @@
           stopBlackboardLecture();
           runBlackboardEraserTransition(() => {
             state.blackboard.pageIndex = nextIdx;
-          });
+          }, "quick", "detail");
         });
       });
 
-      // Click-to-reveal blurred Chinese on either left list or right detail card
-      stageEl.querySelectorAll("[data-bb-blur-toggle]").forEach((el) => {
+      stageEl.querySelectorAll(".bb-dir-list [data-bb-blur-toggle]").forEach((el) => {
         el.addEventListener("click", (e) => {
           if (!el.classList.contains("bb-zh-blurred")) return;
           e.stopPropagation();
@@ -3218,29 +3442,22 @@
         });
       });
 
+      const focusWrap = document.getElementById("bb-focus-wrap");
+      if (focusWrap) wireBlackboardDetailEvents(focusWrap, cur);
+
       document.getElementById("bb-toggle-mask")?.addEventListener("click", () => {
         state.blackboard.maskZh = !state.blackboard.maskZh;
-        renderBlackboardClassroom(false);
-      });
-      document.getElementById("bb-read-word")?.addEventListener("click", (e) => {
-        if (!cur?.word) return;
-        HaruPet.performAction("lecture");
-        speakWithButtonFeedback(e.currentTarget, cur.word);
-      });
-      document.getElementById("bb-read-example")?.addEventListener("click", (e) => {
-        if (!cur?.example) return;
-        HaruPet.performAction("lecture");
-        speakWithButtonFeedback(e.currentTarget, cur.example);
+        renderBlackboardClassroom(false, false);
       });
       document.getElementById("bb-prev")?.addEventListener("click", () => {
         if (state.blackboard.pageIndex <= 0) return;
         stopBlackboardLecture();
-        runBlackboardEraserTransition(() => { state.blackboard.pageIndex--; });
+        runBlackboardEraserTransition(() => { state.blackboard.pageIndex--; }, "quick", "detail");
       });
       document.getElementById("bb-next")?.addEventListener("click", () => {
         if (state.blackboard.pageIndex >= total - 1) return;
         stopBlackboardLecture();
-        runBlackboardEraserTransition(() => { state.blackboard.pageIndex++; });
+        runBlackboardEraserTransition(() => { state.blackboard.pageIndex++; }, "quick", "detail");
       });
       document.getElementById("bb-start-quiz")?.addEventListener("click", () => {
         stopBlackboardLecture();
@@ -3248,7 +3465,7 @@
       });
     }
 
-    // 4. Wire shared top/left tabs & window controls (all using Chalkboard Eraser!)
+    // Large cross-section transitions use FULL Z-wipe (~540ms)
     topTabsEl.querySelectorAll("[data-bb-track]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextTrack = btn.dataset.bbTrack;
@@ -3260,7 +3477,7 @@
           state.blackboard.quiz = null;
           state.blackboard.section = "";
           state.blackboard.pageIndex = 0;
-        });
+        }, "z", "board");
       });
     });
 
@@ -3274,7 +3491,7 @@
           state.blackboard.view = "split";
           state.blackboard.quiz = null;
           state.blackboard.pageIndex = 0;
-        });
+        }, "z", "board");
       });
     });
 
@@ -3287,7 +3504,7 @@
           state.blackboard.quiz = null;
           state.blackboard.section = "";
           state.blackboard.pageIndex = 0;
-        });
+        }, "z", "board");
       });
     });
 
@@ -3296,14 +3513,23 @@
       runBlackboardEraserTransition(() => {
         state.blackboard.view = "split";
         state.blackboard.quiz = null;
-      });
+      }, "z", "board");
     });
+
+    document.getElementById("bb-sfx-toggle")?.addEventListener("click", (e) => {
+      const nextMuted = !isBlackboardSfxMuted();
+      setBlackboardSfxMuted(nextMuted);
+      const btn = e.currentTarget;
+      btn.classList.toggle("bb-sfx-muted", nextMuted);
+      btn.title = nextMuted ? "开启黑板音效" : "静音黑板音效";
+      btn.innerHTML = nextMuted ? BB_SFX_OFF_SVG : BB_SFX_ON_SVG;
+    });
+
     document.getElementById("bb-shrink-btn")?.addEventListener("click", () => exitBlackboardMode(false));
     document.getElementById("bb-close-btn")?.addEventListener("click", () => closeFloatingPanels());
   }
 
-  function renderBlackboardQuizStage(stageEl, bq, chapterItems, bookId, allPool) {
-    // Summary view when all questions completed
+  function renderBlackboardQuizStage(stageEl, bq, chapterItems, bookId, allPool, animateWrite = false) {
     if (bq.index >= bq.questions.length) {
       const acc = bq.initialCount > 0 ? Math.round((bq.correct / bq.initialCount) * 100) : 100;
       const uniqueMissed = [];
@@ -3315,12 +3541,12 @@
 
       stageEl.innerHTML = `
         <div class="bb-quiz-summary">
-          <div class="bb-summary-hero">
+          <div class="bb-summary-hero ${animateWrite ? "bb-write-1" : ""}">
             <div class="bb-summary-score">${bq.correct} / ${bq.initialCount}（${acc}%）</div>
             <div class="bb-summary-sub">${acc >= 85 ? "太棒了！这一组已经牢牢刻在脑海里了 ✨" : "完成本组测验！把错题再巩固一遍就彻底过关啦"}</div>
           </div>
           ${uniqueMissed.length ? `
-            <div class="bb-missed-list">
+            <div class="bb-missed-list ${animateWrite ? "bb-quiz-opts-fade" : ""}">
               ${uniqueMissed.map((m, idx) => `
                 <div class="bb-missed-row">
                   <span><strong>${escapeHtml(m.word)}</strong>${m.shortcut ? ` <kbd class="bb-dir-kbd">${escapeHtml(m.shortcut)}</kbd>` : ""} — ${escapeHtml(m.meaning)}</span>
@@ -3349,7 +3575,7 @@
         runBlackboardEraserTransition(() => {
           state.blackboard.view = "split";
           state.blackboard.quiz = null;
-        });
+        }, "z", "board");
       });
       return;
     }
@@ -3361,7 +3587,7 @@
 
     stageEl.innerHTML = `
       <div class="bb-quiz-stage">
-        <div class="bb-quiz-prompt">
+        <div class="bb-quiz-prompt ${animateWrite ? "bb-write-1" : ""}">
           <div class="bb-quiz-prompt-top">
             <div class="bb-focus-word-row">
               <span class="bb-quiz-word">${escapeHtml(cur.word)}</span>
@@ -3374,7 +3600,7 @@
           ${cur.example ? `<div class="bb-quiz-sub">例：${escapeHtml(cur.example)}</div>` : ""}
         </div>
 
-        <div class="bb-quiz-grid-2x2" id="bb-quiz-opts">
+        <div class="bb-quiz-grid-2x2 ${animateWrite ? "bb-quiz-opts-fade" : ""}" id="bb-quiz-opts">
           ${opts.map((optText, idx) => `
             <button type="button" class="bb-quiz-opt" data-bb-opt="${idx}">
               <span class="bb-opt-letter">${letters[idx] || idx + 1}</span>
@@ -3387,8 +3613,13 @@
       </div>
     `;
 
+    // Auto-speak word after chalk write settles — and silence chalk SFX so speech is 100% clear
     if (state.settings.autoSpeak && cur.word) {
-      VoiceEngine.speak(cur.word, state.settings.voice);
+      setTimeout(() => {
+        if (!state.blackboard.active || state.blackboard.view !== "quiz") return;
+        stopBlackboardSfx();
+        VoiceEngine.speak(cur.word, state.settings.voice);
+      }, animateWrite ? 190 : 20);
     }
 
     document.getElementById("bb-quiz-say")?.addEventListener("click", (e) => {
@@ -3441,8 +3672,8 @@
               bq.index++;
               bq.answered = false;
               bq.options = bq.index < bq.questions.length ? buildBlackboardQuizOptions(bq.questions[bq.index], bq.allPool) : [];
-            });
-          }, 680);
+            }, "quick", "board");
+          }, 640);
         } else {
           btn.classList.add("wrong");
           bq.missed.push(cur);
@@ -3471,7 +3702,7 @@
                 bq.index++;
                 bq.answered = false;
                 bq.options = bq.index < bq.questions.length ? buildBlackboardQuizOptions(bq.questions[bq.index], bq.allPool) : [];
-              });
+              }, "quick", "board");
             });
           }
         }

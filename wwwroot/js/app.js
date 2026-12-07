@@ -199,19 +199,9 @@
     HaruPet.setStrictMode(state.settings.correctionStyle === "strict");
     // Re-sync position & tight window bounds with exact measured full-body canvas size
     setPetPosition(state.petPos.x, state.petPos.y, false);
-    HaruPet.onBodyTap((_zone, reaction, strikeInfo) => {
+    HaruPet.onBodyTap((_zone, reaction) => {
       markUserInteraction();
-      if (strikeInfo?.isPrivacy) {
-        const badge = strikeInfo.furious
-          ? "💢 Haru 生气啦"
-          : (strikeInfo.inCooldown ? "😤 冷却中" : "⚠️ 请专心学习");
-        showBubble(reaction.en, reaction.zh, { badge, speak: false, duration: 7500 });
-        if (state.settings.autoSpeak && reaction.zh) {
-          VoiceEngine.speak(reaction.zh, state.settings.voice);
-        }
-      } else {
-        showBubble(reaction.en, reaction.zh, { badge: "Haru", speak: state.settings.autoSpeak });
-      }
+      showBubble(reaction.en, reaction.zh, { badge: "Haru", speak: state.settings.autoSpeak });
     });
 
     // Global desktop eye-tracking

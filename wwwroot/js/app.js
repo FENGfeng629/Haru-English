@@ -3322,16 +3322,152 @@
     return [String(cur.meaning || "").trim(), ...distractors].sort(() => Math.random() - 0.5);
   }
 
-  function startBlackboardQuiz(items, bookId, allPool) {
+  const BB_QUIZ_MODE_KEY = "harumate_bb_quiz_mode";
+  const BB_SPELL_STOP_WORDS = new Set(["the", "and", "for", "with", "into", "from", "off", "out", "all", "new", "add", "set", "use", "run", "via", "per"]);
+
+  function getBlackboardQuizMode() {
+    try {
+      const v = localStorage.getItem(BB_QUIZ_MODE_KEY);
+      return v === "choice" ? "choice" : "mixed";
+    } catch {
+      return "mixed";
+    }
+  }
+
+  function setBlackboardQuizMode(mode) {
+    try {
+      localStorage.setItem(BB_QUIZ_MODE_KEY, mode === "choice" ? "choice" : "mixed");
+    } catch {}
+  }
+
+  function clearBlackboardQuizKeyHandler() {
+    if (window._bbQuizKeyHandler) {
+      document.removeEventListener("keydown", window._bbQuizKeyHandler);
+      window._bbQuizKeyHandler = null;
+    }
+  }
+
+  function buildSpellingTarget(rawWord) {
+    const clean = String(rawWord || "").trim();
+    if (!clean) return null;
+    const tokens = clean.split(/\s+/);
+    if (tokens.length === 1) {
+      if (!/^[A-Za-z][A-Za-z'-]{1,}[A-Za-z]$/.test(clean) || clean.length < 3) return null;
+      return { prefix: "", target: clean, suffix: "", isPhrase: false };
+    }
+    // Multi-word software button / phrase: blank ONLY 1 core alphabetic keyword
+    let bestIdx = -1;
+    let bestScore = -1;
+    tokens.forEach((tok, idx) => {
+      if (!/^[A-Za-z]{3,}$/.test(tok)) return;
+      const lower = tok.toLowerCase();
+      const score = tok.length + (BB_SPELL_STOP_WORDS.has(lower) ? -4 : 3);
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = idx;
+      }
+    });
+    if (bestIdx < 0) return null;
+    return {
+      prefix: tokens.slice(0, bestIdx).join(" "),
+      target: tokens[bestIdx],
+      suffix: tokens.slice(bestIdx + 1).join(" "),
+      isPhrase: true
+    };
+  }
+
+  function buildInitialRevealedSet(target) {
+    const set = new Set();
+    if (!target) return set;
+    set.add(0);
+    if (target.length >= 4) set.add(target.length - 1);
+    for (let i = 0; i < target.length; i++) {
+      if (!/[A-Za-z]/.test(target[i])) set.add(i);
+    }
+    return set;
+  }
+
+  function formatSpellingMask(target, revealedSet) {
+    return Array.from(target)
+      .map((ch, i) => (revealedSet && revealedSet.has(i) ? ch : "_"))
+      .join(" ");
+  }
+
+  function buildSpellingDiffHtml(userRaw, target) {
+    const u = String(userRaw || "").trim();
+    const t = String(target || "").trim();
+    if (!u) return `<span class="bb-diff-err">（未输入）</span>`;
+    const uLow = u.toLowerCase();
+    const tLow = t.toLowerCase();
+    // Simple LCS alignment so shifted/missing letters are highlighted accurately
+    const m = uLow.length;
+    const n = tLow.length;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i][j] = uLow[i] === tLow[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const matchedUserIdx = new Set();
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+      if (uLow[i] === tLow[j]) {
+        matchedUserIdx.add(i);
+        i++;
+        j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        i++;
+      } else {
+        j++;
+      }
+    }
+    return Array.from(u)
+      .map((ch, idx) => `<span class="${matchedUserIdx.has(idx) ? "bb-diff-ok" : "bb-diff-err"}">${escapeHtml(ch)}</span>`)
+      .join("");
+  }
+
+  function prepareBlackboardQuestionMeta(bq, qIndex) {
+    const q = bq.questions[qIndex];
+    if (!q) {
+      bq.options = [];
+      bq.revealedSet = new Set();
+      return;
+    }
+    if (q._qType === "spell_en" && q._spellInfo) {
+      bq.options = [];
+      bq.revealedSet = buildInitialRevealedSet(q._spellInfo.target);
+    } else {
+      bq.options = buildBlackboardQuizOptions(q, bq.allPool);
+      bq.revealedSet = new Set();
+    }
+  }
+
+  function startBlackboardQuiz(items, bookId, allPool, isRetryRound = false) {
     if (!items || !items.length) return;
-    const qs = items.slice(0, 12).map((x) => ({ ...x, _isRetry: false }));
+    const mode = getBlackboardQuizMode();
+    const preferSpell = isRetryRound || state.quizTrack === "review";
+    const qs = items.slice(0, 12).map((x, idx) => {
+      const spellInfo = buildSpellingTarget(x.word);
+      let qType = "choice";
+      if (mode === "mixed" && spellInfo) {
+        const prev = getWordProgress(x.word);
+        const alreadySeen = !!(prev && (prev.seenCount > 0 || prev.streak > 0));
+        if (preferSpell) {
+          qType = idx % 3 !== 0 ? "spell_en" : "choice";
+        } else if (alreadySeen || idx % 2 === 1) {
+          qType = "spell_en";
+        }
+      }
+      return { ...x, _isRetry: !!isRetryRound, _qType: qType, _spellInfo: spellInfo };
+    });
     // Prewarm ALL quiz questions immediately so questions 7..12 never hit a cold WebSocket!
     if (typeof VoiceEngine.prewarm === "function") {
       VoiceEngine.prewarm(qs.map((x) => x.word).filter(Boolean), state.settings.voice);
     }
     runBlackboardEraserTransition(() => {
       state.blackboard.view = "quiz";
-      state.blackboard.quiz = {
+      const bq = {
         questions: qs,
         initialCount: qs.length,
         index: 0,
@@ -3340,8 +3476,11 @@
         answered: false,
         allPool: allPool || [],
         bookId: bookId || "all",
-        options: buildBlackboardQuizOptions(qs[0], allPool)
+        options: [],
+        revealedSet: new Set()
       };
+      prepareBlackboardQuestionMeta(bq, 0);
+      state.blackboard.quiz = bq;
     });
   }
 
@@ -3552,7 +3691,9 @@
 
     if (isQuiz) {
       const doneQuiz = bq.index >= bq.questions.length;
-      const badgeText = doneQuiz ? "测验完成" : `测验 · ${bq.index + 1} / ${bq.questions.length}`;
+      const curQ = !doneQuiz ? bq.questions[bq.index] : null;
+      const typeLabel = curQ?._qType === "spell_en" ? "拼写默写" : "选择题";
+      const badgeText = doneQuiz ? "测验完成" : `${typeLabel} · ${bq.index + 1} / ${bq.questions.length}`;
       topbarEl.innerHTML = `
         <div class="bb-topbar-left">
           <button type="button" id="bb-exit-quiz" class="bb-ghost-btn">← 退出测验</button>
@@ -3597,7 +3738,9 @@
     if (isQuiz) {
       renderBlackboardQuizStage(stageEl, bq, items, bookId, allPool, animateWrite);
     } else {
+      clearBlackboardQuizKeyHandler();
       const maskCls = state.blackboard.maskZh ? "bb-zh-blurred" : "";
+      const bbQuizMode = getBlackboardQuizMode();
       stageEl.innerHTML = `
         <div class="bb-split">
           <div class="bb-dir-col">
@@ -3636,6 +3779,10 @@
               <span class="bb-counter" id="bb-counter">${state.blackboard.pageIndex + 1} / ${total}</span>
               <button type="button" id="bb-prev" class="bb-page-btn" ${state.blackboard.pageIndex <= 0 ? "disabled" : ""} title="上一条">←</button>
               <button type="button" id="bb-next" class="bb-page-btn" ${state.blackboard.pageIndex >= total - 1 ? "disabled" : ""} title="下一条">→</button>
+            </div>
+            <div class="bb-quiz-mode-switch" role="group" aria-label="测验题型模式">
+              <button type="button" class="bb-mode-opt ${bbQuizMode === "choice" ? "active" : ""}" data-bb-quiz-mode="choice" title="仅英译中选择题">仅选择</button>
+              <button type="button" class="bb-mode-opt ${bbQuizMode === "mixed" ? "active" : ""}" data-bb-quiz-mode="mixed" title="选择题 + 看汉文默写英文混合">选 + 拼</button>
             </div>
             <button type="button" id="bb-start-quiz" class="bb-start-quiz-btn">开始本组测验 →</button>
           </div>
@@ -3699,9 +3846,18 @@
         state.blackboard.pageIndex++;
         updateBlackboardDetailOnly(true);
       });
+      stageEl.querySelectorAll("[data-bb-quiz-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const nextMode = btn.dataset.bbQuizMode;
+          setBlackboardQuizMode(nextMode);
+          stageEl.querySelectorAll("[data-bb-quiz-mode]").forEach((b) => {
+            b.classList.toggle("active", b.dataset.bbQuizMode === nextMode);
+          });
+        });
+      });
       document.getElementById("bb-start-quiz")?.addEventListener("click", () => {
         stopBlackboardLecture();
-        startBlackboardQuiz(items, bookId, allPool);
+        startBlackboardQuiz(items, bookId, allPool, false);
       });
     }
 
@@ -3797,6 +3953,17 @@
   }
 
   function renderBlackboardQuizStage(stageEl, bq, chapterItems, bookId, allPool, animateWrite = false) {
+    clearBlackboardQuizKeyHandler();
+
+    const advanceToNextQuestion = () => {
+      if (!state.blackboard.active || state.blackboard.view !== "quiz") return;
+      clearBlackboardQuizKeyHandler();
+      bq.index++;
+      bq.answered = false;
+      prepareBlackboardQuestionMeta(bq, bq.index);
+      renderBlackboardClassroom(false, false);
+    };
+
     if (bq.index >= bq.questions.length) {
       const acc = bq.initialCount > 0 ? Math.round((bq.correct / bq.initialCount) * 100) : 100;
       const uniqueMissed = [];
@@ -3836,7 +4003,7 @@
         });
       });
       document.getElementById("bb-retry-missed")?.addEventListener("click", () => {
-        startBlackboardQuiz(uniqueMissed, bookId, allPool);
+        startBlackboardQuiz(uniqueMissed, bookId, allPool, true);
       });
       document.getElementById("bb-finish-back")?.addEventListener("click", () => {
         runBlackboardEraserTransition(() => {
@@ -3848,8 +4015,209 @@
     }
 
     const cur = bq.questions[bq.index];
+
+    // Rolling prewarm upcoming questions
+    if (typeof VoiceEngine.prewarm === "function") {
+      const upcoming = bq.questions.slice(bq.index + 1, bq.index + 6).map((x) => x.word).filter(Boolean);
+      if (upcoming.length) VoiceEngine.prewarm(upcoming, state.settings.voice);
+    }
+
+    // ==================== SPELL-ENGLISH QUESTION (看汉文默写英文) ====================
+    if (cur._qType === "spell_en" && cur._spellInfo) {
+      const info = cur._spellInfo;
+      if (!bq.revealedSet || bq.revealedSet.size === 0) {
+        bq.revealedSet = buildInitialRevealedSet(info.target);
+      }
+      const unrevealedCount = () => {
+        let cnt = 0;
+        for (let i = 0; i < info.target.length; i++) {
+          if (/[A-Za-z]/.test(info.target[i]) && !bq.revealedSet.has(i)) cnt++;
+        }
+        return cnt;
+      };
+
+      const inputSlotHtml = info.isPhrase
+        ? `
+          <div class="bb-spell-input-row">
+            ${info.prefix ? `<span class="bb-spell-context">${escapeHtml(info.prefix)}</span>` : ""}
+            <input type="text" id="bb-spell-input" class="bb-spell-input bb-spell-input-inline" style="width:${Math.max(120, info.target.length * 17 + 34)}px" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="补全关键词..." />
+            ${info.suffix ? `<span class="bb-spell-context">${escapeHtml(info.suffix)}</span>` : ""}
+            <button type="button" id="bb-spell-submit" class="bb-start-quiz-btn">提交 ↵</button>
+          </div>
+        `
+        : `
+          <div class="bb-spell-input-row">
+            <input type="text" id="bb-spell-input" class="bb-spell-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入英文拼写，按 Enter 提交..." />
+            <button type="button" id="bb-spell-submit" class="bb-start-quiz-btn">提交 ↵</button>
+          </div>
+        `;
+
+      stageEl.innerHTML = `
+        <div class="bb-quiz-stage bb-crisp-in">
+          <div class="bb-quiz-prompt">
+            <div class="bb-quiz-prompt-top">
+              <div class="bb-spell-meaning">
+                ${cur.pos ? `<span class="bb-spell-pos">${escapeHtml(cur.pos)}</span>` : ""}${escapeHtml(cur.meaning)}
+              </div>
+              <div class="bb-speak-actions">
+                <button type="button" id="bb-quiz-say" class="bb-lecture-pill">🔊 读音</button>
+                <button type="button" id="bb-spell-hint-btn" class="bb-ghost-btn" ${unrevealedCount() <= 1 ? "disabled" : ""} title="多显示 1 个字母提示">💡 提示 1 字母</button>
+              </div>
+            </div>
+            <div class="bb-spell-meta-row">
+              ${cur.phonetic ? `<span class="bb-quiz-sub">${escapeHtml(cur.phonetic)}</span>` : ""}
+              ${cur.shortcut ? `<kbd class="bb-keycap">${escapeHtml(cur.shortcut)}</kbd>` : ""}
+              <span class="bb-spell-hint-mask" id="bb-spell-hint-mask">${escapeHtml(formatSpellingMask(info.target, bq.revealedSet))}</span>
+            </div>
+            ${cur.uiLocation ? `<div class="bb-focus-path">📍 ${escapeHtml(cur.uiLocation)}</div>` : ""}
+          </div>
+
+          <div class="bb-spell-box">
+            ${inputSlotHtml}
+            <div class="bb-spell-kbd-tip">
+              <span>${info.isPhrase ? "仅需拼写挖空的 1 个核心英文词（忽略大小写）" : "看中文默写英文单词（忽略大小写与前后空格）"}</span>
+              <span>Enter 提交 / 再按 Enter 下一题</span>
+            </div>
+          </div>
+
+          <div id="bb-quiz-feedback" class="bb-quiz-feedback hidden"></div>
+        </div>
+      `;
+
+      if (state.settings.autoSpeak && cur.word) {
+        stopBlackboardSfx();
+        VoiceEngine.speak(cur.word, state.settings.voice);
+      }
+
+      const inputEl = document.getElementById("bb-spell-input");
+      const submitBtn = document.getElementById("bb-spell-submit");
+      const hintBtn = document.getElementById("bb-spell-hint-btn");
+      const hintMaskEl = document.getElementById("bb-spell-hint-mask");
+      const fbEl = document.getElementById("bb-quiz-feedback");
+
+      requestAnimationFrame(() => {
+        try { inputEl?.focus(); } catch {}
+      });
+
+      document.getElementById("bb-quiz-say")?.addEventListener("click", (e) => {
+        if (cur.word) speakWithButtonFeedback(e.currentTarget, cur.word);
+        inputEl?.focus();
+      });
+
+      hintBtn?.addEventListener("click", () => {
+        if (bq.answered) return;
+        for (let i = 0; i < info.target.length; i++) {
+          if (/[A-Za-z]/.test(info.target[i]) && !bq.revealedSet.has(i)) {
+            bq.revealedSet.add(i);
+            break;
+          }
+        }
+        if (hintMaskEl) hintMaskEl.textContent = formatSpellingMask(info.target, bq.revealedSet);
+        if (unrevealedCount() <= 1) hintBtn.disabled = true;
+        inputEl?.focus();
+      });
+
+      const submitSpelling = () => {
+        if (bq.answered) {
+          advanceToNextQuestion();
+          return;
+        }
+        bq.answered = true;
+        markUserInteraction();
+        recordActiveStudySeconds(25);
+
+        const rawUser = String(inputEl?.value || "").trim();
+        const isCorrect = rawUser.toLowerCase() === info.target.toLowerCase();
+        const now = Date.now();
+        const prev = getWordProgress(cur.word);
+
+        if (inputEl) {
+          inputEl.readOnly = true;
+          inputEl.classList.add(isCorrect ? "bb-spell-correct" : "bb-spell-wrong");
+        }
+        if (submitBtn) submitBtn.disabled = true;
+        if (hintBtn) hintBtn.disabled = true;
+        if (hintMaskEl) hintMaskEl.textContent = info.target.split("").join(" ");
+
+        if (isCorrect) {
+          bq.correct++;
+          state.stats.totalQuizCorrect++;
+          const nextStreak = (prev?.streak || 0) + 1;
+          upsertWordProgress(cur, {
+            status: nextStreak >= 3 ? "mastered" : "reviewing",
+            streak: nextStreak,
+            correctCount: (prev?.correctCount || 0) + 1,
+            nextReviewAt: now + (nextStreak >= 3 ? SRS_SEVEN_DAYS_MS : SRS_ONE_DAY_MS),
+            lastReviewedAt: new Date().toISOString()
+          });
+          recordDailyStudyLog([cur], todayStr());
+          saveVocabProgress();
+          HaruPet.performAction(nextStreak >= 3 ? "cheer" : "nod");
+
+          if (fbEl) {
+            fbEl.classList.remove("hidden");
+            fbEl.innerHTML = `
+              <span style="color:#6EE7B7;font-weight:700;">✓ 拼写正确！${escapeHtml(cur.word)} — ${escapeHtml(cur.meaning)}</span>
+              <button type="button" id="bb-quiz-next-btn" class="bb-start-quiz-btn">下一题 ↵</button>
+            `;
+            document.getElementById("bb-quiz-next-btn")?.addEventListener("click", advanceToNextQuestion);
+          }
+        } else {
+          bq.missed.push(cur);
+          state.stats.totalQuizWrong++;
+          upsertWordProgress(cur, {
+            status: "learning",
+            streak: 0,
+            wrongCount: (prev?.wrongCount || 0) + 1,
+            nextReviewAt: now + SRS_TEN_MIN_MS,
+            lastReviewedAt: new Date().toISOString()
+          });
+          addOrUpdateWeakWord({ ...cur, source: "blackboard_spell" });
+          saveVocabProgress();
+          saveWeakWords();
+          const isStrict = state.settings?.correctionStyle === "strict";
+          HaruPet.performAction(isStrict ? "strictWarn" : "shake");
+
+          if (fbEl) {
+            fbEl.classList.remove("hidden");
+            fbEl.innerHTML = `
+              <div class="bb-spell-diff-panel">
+                <div class="bb-diff-row">
+                  <span class="bb-diff-label">你的输入：</span>
+                  <span class="bb-diff-letters">${buildSpellingDiffHtml(rawUser, info.target)}</span>
+                </div>
+                <div class="bb-diff-row">
+                  <span class="bb-diff-label">正确拼写：</span>
+                  <span class="bb-diff-ans">${escapeHtml(info.isPhrase ? `${info.prefix ? info.prefix + " " : ""}${info.target}${info.suffix ? " " + info.suffix : ""}` : info.target)}</span>
+                </div>
+              </div>
+              <button type="button" id="bb-quiz-next-btn" class="bb-start-quiz-btn">下一题 ↵</button>
+            `;
+            document.getElementById("bb-quiz-next-btn")?.addEventListener("click", advanceToNextQuestion);
+          }
+        }
+        saveStats();
+      };
+
+      submitBtn?.addEventListener("click", submitSpelling);
+
+      window._bbQuizKeyHandler = (ev) => {
+        if (!state.blackboard.active || state.blackboard.view !== "quiz") {
+          clearBlackboardQuizKeyHandler();
+          return;
+        }
+        if (ev.key === "Enter" && !ev.isComposing) {
+          ev.preventDefault();
+          submitSpelling();
+        }
+      };
+      document.addEventListener("keydown", window._bbQuizKeyHandler);
+      return;
+    }
+
+    // ==================== MULTIPLE-CHOICE QUESTION (英译中选择题) ====================
     const letters = ["A", "B", "C", "D"];
-    const opts = bq.options || buildBlackboardQuizOptions(cur, bq.allPool);
+    const opts = (bq.options && bq.options.length) ? bq.options : buildBlackboardQuizOptions(cur, bq.allPool);
     bq.options = opts;
 
     stageEl.innerHTML = `
@@ -3880,11 +4248,6 @@
       </div>
     `;
 
-    // Rolling prewarm upcoming questions + immediate zero-delay pronunciation
-    if (typeof VoiceEngine.prewarm === "function") {
-      const upcoming = bq.questions.slice(bq.index + 1, bq.index + 6).map((x) => x.word).filter(Boolean);
-      if (upcoming.length) VoiceEngine.prewarm(upcoming, state.settings.voice);
-    }
     if (state.settings.autoSpeak && cur.word) {
       stopBlackboardSfx();
       VoiceEngine.speak(cur.word, state.settings.voice);
@@ -3935,13 +4298,7 @@
             fbEl.innerHTML = `<span style="color:#6EE7B7;font-weight:700;">✓ 回答正确！${escapeHtml(cur.word)} — ${escapeHtml(correctAns)}</span>`;
           }
           // Plan B: crisp 300ms highlight then instant smooth advance to next question (zero eraser!)
-          setTimeout(() => {
-            if (!state.blackboard.active || state.blackboard.view !== "quiz") return;
-            bq.index++;
-            bq.answered = false;
-            bq.options = bq.index < bq.questions.length ? buildBlackboardQuizOptions(bq.questions[bq.index], bq.allPool) : [];
-            renderBlackboardClassroom(false, false);
-          }, 300);
+          setTimeout(advanceToNextQuestion, 300);
         } else {
           btn.classList.add("wrong");
           bq.missed.push(cur);
@@ -3965,12 +4322,7 @@
               <span>${isStrict ? "⚠️ 严格纠错：" : "💡 正确答案："}<strong>${escapeHtml(cur.word)}</strong> — ${escapeHtml(correctAns)}</span>
               <button type="button" id="bb-quiz-next-btn" class="bb-start-quiz-btn">下一题 →</button>
             `;
-            document.getElementById("bb-quiz-next-btn")?.addEventListener("click", () => {
-              bq.index++;
-              bq.answered = false;
-              bq.options = bq.index < bq.questions.length ? buildBlackboardQuizOptions(bq.questions[bq.index], bq.allPool) : [];
-              renderBlackboardClassroom(false, false);
-            });
+            document.getElementById("bb-quiz-next-btn")?.addEventListener("click", advanceToNextQuestion);
           }
         }
       });

@@ -57,6 +57,7 @@
     quiz: null,
     blackboard: {
       active: false,
+      expanded: false,
       view: "split", // split | quiz
       maskZh: false,
       book: "blender",
@@ -504,7 +505,7 @@
   function applyAppearance(theme, borderColor) {
     const mode = ["light", "dark", "system"].includes(theme) ? theme : "light";
     const resolved = resolveEffectiveTheme(mode);
-    const validBorders = ["pink", "blue", "yellow", "gray", "purple", "green", "red"];
+    const validBorders = ["pink", "blue", "yellow", "amber", "gray", "purple", "green", "red"];
     const validBorder = validBorders.includes(borderColor) ? borderColor : "blue";
     document.body.dataset.theme = resolved;
     document.body.dataset.border = validBorder;
@@ -2128,6 +2129,11 @@
       if (enCb) enCb.checked = isOn;
       if (enCard) enCard.classList.toggle("checked", isOn);
     });
+    const pillsWrap = document.getElementById("enabled-books-pills");
+    if (pillsWrap) {
+      const enabledList = getEnabledBooks();
+      pillsWrap.innerHTML = enabledList.map((id) => `<span class="enabled-book-pill">${escapeHtml(getBookDisplayName(id))}</span>`).join("");
+    }
   }
 
   function normalizeVocabProgress(raw) {
@@ -2810,43 +2816,37 @@
     btn.title = isBb ? "退出黑板模式，收回小窗" : "放大进入黑板讲课模式";
   }
 
-  function enterBlackboardMode() {
-    if (state.blackboard.active) return;
+  function applyBlackboardGeometry() {
     const activeScale = getActiveScale();
     const { width: petW, height: petH } = getPetDimensions(activeScale);
     const { dockW } = getDockMetrics(activeScale);
     const workW = state.workArea.width;
     const workH = state.workArea.height;
+    const isExp = !!state.blackboard.expanded;
 
-    // Save Haru's original position so exiting blackboard smoothly restores her spot
-    state.blackboard.savedPetPos = { x: state.petPos.x, y: state.petPos.y };
-
-    // Responsive enlarged classroom blackboard (~56% screen width, ~62% screen height; ~960x580 on 1080p/2K)
     const leftTabReserve = 86;
     const visualOverlap = -22; // compensates for Haru's ~34px transparent canvas side margin => ~10px real visual gap
-    const maxAvailW = workW - petW - dockW - leftTabReserve - 36;
-    const bbW = Math.round(Math.max(700, Math.min(980, Math.min(workW * 0.56, maxAvailW))));
-    const bbH = Math.round(Math.max(470, Math.min(600, Math.min(workH * 0.62, workH - 96))));
+    const maxAvailW = workW - petW - dockW - leftTabReserve - 24;
+    const bbW = isExp
+      ? Math.round(Math.max(760, Math.min(workW * 0.80, maxAvailW)))
+      : Math.round(Math.max(700, Math.min(980, Math.min(workW * 0.56, maxAvailW))));
+    const bbH = isExp
+      ? Math.round(Math.max(520, Math.min(workH * 0.85, workH - 54)))
+      : Math.round(Math.max(470, Math.min(600, Math.min(workH * 0.62, workH - 96))));
+
     state.blackboard.width = bbW;
     state.blackboard.height = bbH;
-    state.blackboard.active = true;
-    state.blackboard.view = "split";
-    state.blackboard.quiz = null;
-    state.blackboard.pageIndex = 0;
 
     document.documentElement.style.setProperty("--bb-w", `${bbW}px`);
     document.documentElement.style.setProperty("--bb-h", `${bbH}px`);
-    document.getElementById("quiz-panel")?.classList.add("blackboard-mode");
-    updateBlackboardToggleButton();
 
-    // Position Haru closely beside the right wood border (~10px visual gap)
     const totalW = leftTabReserve + bbW + visualOverlap + petW + dockW;
-    const classroomLeft = Math.max(16, Math.round((workW - totalW) / 2)) + leftTabReserve;
-    const rightSpaceOk = (classroomLeft + bbW + visualOverlap + petW + dockW) <= (workW - 10);
+    const classroomLeft = Math.max(12, Math.round((workW - totalW) / 2)) + leftTabReserve;
+    const rightSpaceOk = (classroomLeft + bbW + visualOverlap + petW + dockW) <= (workW - 8);
     const targetPetX = rightSpaceOk
       ? Math.round(classroomLeft + bbW + visualOverlap)
-      : Math.max(16, Math.round(classroomLeft - leftTabReserve));
-    const targetPetY = Math.max(54, Math.min(workH - petH - 18, Math.round((workH - Math.max(bbH, petH)) / 2 + Math.max(0, bbH - petH))));
+      : Math.max(12, Math.round(classroomLeft - leftTabReserve));
+    const targetPetY = Math.max(44, Math.min(workH - petH - 14, Math.round((workH - Math.max(bbH, petH)) / 2 + Math.max(0, bbH - petH))));
 
     const anchor = document.getElementById("pet-anchor");
     if (anchor) {
@@ -2855,6 +2855,32 @@
     }
 
     setPetPosition(targetPetX, targetPetY, false);
+  }
+
+  function toggleBlackboardExpand() {
+    if (!state.blackboard.active) return;
+    state.blackboard.expanded = !state.blackboard.expanded;
+    applyBlackboardGeometry();
+    const maxBtn = document.getElementById("bb-max-btn");
+    if (maxBtn) {
+      maxBtn.textContent = state.blackboard.expanded ? "❐" : "□";
+      maxBtn.title = state.blackboard.expanded ? "还原默认尺寸" : "舒展放大窗口（保留任务栏与 Haru）";
+    }
+  }
+
+  function enterBlackboardMode() {
+    if (state.blackboard.active) return;
+    state.blackboard.savedPetPos = { x: state.petPos.x, y: state.petPos.y };
+    state.blackboard.active = true;
+    state.blackboard.expanded = false;
+    state.blackboard.view = "split";
+    state.blackboard.quiz = null;
+    state.blackboard.pageIndex = 0;
+
+    document.getElementById("quiz-panel")?.classList.add("blackboard-mode");
+    updateBlackboardToggleButton();
+    applyBlackboardGeometry();
+    HostBridge.rpc("setBlackboardWindowState", { action: "enter" });
     HaruPet.performAction("lecture");
     renderBlackboardClassroom();
   }
@@ -2863,8 +2889,10 @@
     if (!state.blackboard.active) return;
     stopBlackboardLecture();
     state.blackboard.active = false;
+    state.blackboard.expanded = false;
     document.getElementById("quiz-panel")?.classList.remove("blackboard-mode");
     updateBlackboardToggleButton();
+    HostBridge.rpc("setBlackboardWindowState", { action: "exit" });
 
     // Restore Haru's original desktop position
     if (state.blackboard.savedPetPos) {
@@ -3346,8 +3374,12 @@
         <button type="button" id="bb-sfx-toggle" class="bb-ghost-btn bb-icon-only ${sfxMuted ? "bb-sfx-muted" : ""}" title="${sfxMuted ? "开启黑板音效" : "静音黑板音效"}" aria-label="黑板音效开关">
           ${sfxMuted ? BB_SFX_OFF_SVG : BB_SFX_ON_SVG}
         </button>
-        <button type="button" id="bb-shrink-btn" class="bb-ghost-btn" title="退出黑板模式，收回小窗">⤡ 收回小窗</button>
-        <button type="button" id="bb-close-btn" class="bb-ghost-btn bb-icon-only" title="关闭">×</button>
+        <button type="button" id="bb-shrink-btn" class="bb-ghost-btn" title="退出黑板模式，收回小窗">⤡ 小窗</button>
+        <div class="bb-win-trio">
+          <button type="button" id="bb-min-btn" class="bb-win-btn" title="最小化到任务栏">—</button>
+          <button type="button" id="bb-max-btn" class="bb-win-btn" title="${state.blackboard.expanded ? "还原默认尺寸" : "舒展放大窗口（保留任务栏与 Haru）"}">${state.blackboard.expanded ? "❐" : "□"}</button>
+          <button type="button" id="bb-close-btn" class="bb-win-btn bb-win-close" title="关闭黑板，返回桌面悬浮">×</button>
+        </div>
       </div>
     `;
 
@@ -3548,6 +3580,10 @@
     });
 
     document.getElementById("bb-shrink-btn")?.addEventListener("click", () => exitBlackboardMode(false));
+    document.getElementById("bb-min-btn")?.addEventListener("click", () => {
+      HostBridge.rpc("setBlackboardWindowState", { action: "minimize" });
+    });
+    document.getElementById("bb-max-btn")?.addEventListener("click", toggleBlackboardExpand);
     document.getElementById("bb-close-btn")?.addEventListener("click", () => closeFloatingPanels());
   }
 
@@ -7294,6 +7330,17 @@
         renderWeakWordsList();
         autoSaveSettings();
       });
+    });
+
+    // Slide-over Book Picker Drawer in Learning Settings
+    const bookDrawer = document.getElementById("book-picker-drawer-backdrop");
+    const openBookDrawer = () => bookDrawer?.classList.remove("hidden");
+    const closeBookDrawer = () => bookDrawer?.classList.add("hidden");
+    document.getElementById("btn-open-book-drawer")?.addEventListener("click", openBookDrawer);
+    document.getElementById("btn-close-book-drawer")?.addEventListener("click", closeBookDrawer);
+    document.getElementById("btn-done-book-drawer")?.addEventListener("click", closeBookDrawer);
+    bookDrawer?.addEventListener("click", (e) => {
+      if (e.target === bookDrawer) closeBookDrawer();
     });
 
     document.querySelectorAll("[data-enable-book]").forEach((cb) => {

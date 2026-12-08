@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private static readonly IntPtr HWND_TOPMOST = new(-1);
     private const int WS_EX_TRANSPARENT = 0x00000020;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
+    private const int WS_EX_APPWINDOW = 0x00040000;
     private const int WS_EX_LAYERED = 0x00080000;
     private const int WS_EX_NOACTIVATE = 0x08000000;
     private const int VK_LBUTTON = 0x01;
@@ -186,6 +187,7 @@ public partial class MainWindow : Window
     private bool _fullscreenDndEnabled = true;
     private bool _hiddenByFullscreen = false;
     private bool _isFullscreenActive = false;
+    private bool _blackboardTaskbarActive = false;
     private bool _isOnboardingActive = false;
     private int _fullscreenConfirmCount = 0;
     private int _visibilitySeq = 0;
@@ -1102,14 +1104,19 @@ public partial class MainWindow : Window
         bool actualTransparent = (exStyle & WS_EX_TRANSPARENT) != 0;
         bool hasLayered = (exStyle & WS_EX_LAYERED) != 0;
         bool hasToolWindow = (exStyle & WS_EX_TOOLWINDOW) != 0;
+        bool hasAppWindow = (exStyle & WS_EX_APPWINDOW) != 0;
+        bool taskbarStyleMatches = _blackboardTaskbarActive ? (!hasToolWindow && hasAppWindow) : (hasToolWindow && !hasAppWindow);
 
-        if (!force && _isClickThrough == clickThrough && actualTransparent == clickThrough && hasLayered && hasToolWindow)
+        if (!force && _isClickThrough == clickThrough && actualTransparent == clickThrough && hasLayered && taskbarStyleMatches)
             return;
 
         _isClickThrough = clickThrough;
-        long nextStyle = clickThrough
-            ? (exStyle | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW)
-            : ((exStyle & ~WS_EX_TRANSPARENT) | WS_EX_LAYERED | WS_EX_TOOLWINDOW);
+        long baseStyle = clickThrough
+            ? (exStyle | WS_EX_LAYERED | WS_EX_TRANSPARENT)
+            : ((exStyle & ~WS_EX_TRANSPARENT) | WS_EX_LAYERED);
+        long nextStyle = _blackboardTaskbarActive
+            ? ((baseStyle & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW)
+            : ((baseStyle & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW);
 
         SetWindowExStyle(_hwnd, nextStyle);
         SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0,
@@ -2018,6 +2025,48 @@ public partial class MainWindow : Window
                     else SyncStateToSettingsWindow();
                 }
                 return syncRes;
+            }
+
+            case "setBlackboardWindowState":
+            {
+                var action = (payload["action"]?.ToString() ?? "").ToLowerInvariant();
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (action == "enter")
+                    {
+                        _blackboardTaskbarActive = true;
+                        Title = "HaruMate 黑板课堂";
+                        try
+                        {
+                            var icoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "haru.ico");
+                            if (File.Exists(icoPath))
+                            {
+                                Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri(icoPath, UriKind.Absolute));
+                            }
+                        }
+                        catch { }
+                        ShowInTaskbar = true;
+                        SetClickThrough(false, force: true);
+                        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                        Activate();
+                    }
+                    else if (action == "minimize")
+                    {
+                        _blackboardTaskbarActive = true;
+                        ShowInTaskbar = true;
+                        SetClickThrough(false, force: true);
+                        WindowState = WindowState.Minimized;
+                    }
+                    else if (action == "exit")
+                    {
+                        _blackboardTaskbarActive = false;
+                        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                        ShowInTaskbar = false;
+                        Title = "HaruMate";
+                        UpdateClickThroughFromCursor(force: true);
+                    }
+                });
+                return new JsonObject { ["ok"] = true };
             }
 
             case "toggleHidePet":

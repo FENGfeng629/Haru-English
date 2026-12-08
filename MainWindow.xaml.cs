@@ -1407,14 +1407,15 @@ public partial class MainWindow : Window
 
     public JsonObject BuildSettingsSyncMessage(string type)
     {
+        var settings = _storage.LoadSettings();
         return new JsonObject
         {
             ["type"] = type,
-            ["settings"] = JsonSerializer.SerializeToNode(_storage.LoadSettings(), StorageService.JsonOptions),
+            ["settings"] = JsonSerializer.SerializeToNode(settings, StorageService.JsonOptions),
             ["weakWords"] = JsonSerializer.SerializeToNode(_storage.LoadWeakWords(), StorageService.JsonOptions),
             ["stats"] = JsonSerializer.SerializeToNode(_storage.LoadStats(), StorageService.JsonOptions),
             ["vocabProgress"] = JsonSerializer.SerializeToNode(_storage.LoadVocabProgress(), StorageService.JsonOptions),
-            ["knowledgePacks"] = JsonSerializer.SerializeToNode(_storage.LoadAllKnowledgePacks(), StorageService.JsonOptions),
+            ["knowledgePacks"] = JsonSerializer.SerializeToNode(_storage.LoadKnowledgePacksLazy(settings.EnabledBooks), StorageService.JsonOptions),
             ["dataDir"] = _storage.DataDir
         };
     }
@@ -1546,7 +1547,7 @@ public partial class MainWindow : Window
                 var weakWords = _storage.LoadWeakWords();
                 var stats = _storage.LoadStats();
                 var vocabProgress = _storage.LoadVocabProgress();
-                var packs = _storage.LoadAllKnowledgePacks();
+                var packs = _storage.LoadKnowledgePacksLazy(settings.EnabledBooks);
                 JsonObject? workAreaJson = null;
                 JsonObject? winBoundsJson = null;
                 Dispatcher.Invoke(() =>
@@ -1642,6 +1643,17 @@ public partial class MainWindow : Window
                 return new JsonObject { ["ok"] = true };
             }
 
+            case "loadKnowledgePack":
+            {
+                var bookId = payload["bookId"]?.ToString() ?? "";
+                var loaded = _storage.LoadSingleKnowledgePack(bookId);
+                return new JsonObject
+                {
+                    ["ok"] = loaded != null,
+                    ["pack"] = loaded != null ? JsonSerializer.SerializeToNode(loaded, StorageService.JsonOptions) : null
+                };
+            }
+
             case "saveKnowledgePack":
             {
                 var pack = JsonSerializer.Deserialize<KnowledgePack>(payload.ToJsonString(), StorageService.JsonOptions);
@@ -1649,10 +1661,11 @@ public partial class MainWindow : Window
                 _storage.SaveKnowledgePack(pack);
                 if (fromSettingsWindow) SyncStateToPetWindow();
                 else SyncStateToSettingsWindow();
+                var s = _storage.LoadSettings();
                 return new JsonObject
                 {
                     ["ok"] = true,
-                    ["packs"] = JsonSerializer.SerializeToNode(_storage.LoadAllKnowledgePacks(), StorageService.JsonOptions)
+                    ["packs"] = JsonSerializer.SerializeToNode(_storage.LoadKnowledgePacksLazy(s.EnabledBooks), StorageService.JsonOptions)
                 };
             }
 
@@ -1662,10 +1675,11 @@ public partial class MainWindow : Window
                 var removed = _storage.DeleteKnowledgePack(id);
                 if (fromSettingsWindow) SyncStateToPetWindow();
                 else SyncStateToSettingsWindow();
+                var s = _storage.LoadSettings();
                 return new JsonObject
                 {
                     ["ok"] = removed,
-                    ["packs"] = JsonSerializer.SerializeToNode(_storage.LoadAllKnowledgePacks(), StorageService.JsonOptions)
+                    ["packs"] = JsonSerializer.SerializeToNode(_storage.LoadKnowledgePacksLazy(s.EnabledBooks), StorageService.JsonOptions)
                 };
             }
 
@@ -1682,6 +1696,7 @@ public partial class MainWindow : Window
                 var (added, total, pack) = _storage.ImportVocabEntries(targetBookId, name, desc, level, entries);
                 if (fromSettingsWindow) SyncStateToPetWindow();
                 else SyncStateToSettingsWindow();
+                var s = _storage.LoadSettings();
                 return new JsonObject
                 {
                     ["ok"] = true,
@@ -1689,7 +1704,7 @@ public partial class MainWindow : Window
                     ["total"] = total,
                     ["targetBookId"] = pack.Id,
                     ["targetName"] = pack.Name,
-                    ["packs"] = JsonSerializer.SerializeToNode(_storage.LoadAllKnowledgePacks(), StorageService.JsonOptions)
+                    ["packs"] = JsonSerializer.SerializeToNode(_storage.LoadKnowledgePacksLazy(s.EnabledBooks), StorageService.JsonOptions)
                 };
             }
 
@@ -1738,14 +1753,15 @@ public partial class MainWindow : Window
                         _storage.ApplyMergedSyncPayload(remote);
                         if (fromSettingsWindow) SyncStateToPetWindow();
                         else SyncStateToSettingsWindow();
+                        var sAfterImport = _storage.LoadSettings();
                         return new JsonObject
                         {
                             ["ok"] = true,
                             ["message"] = "已成功合并导入学习记录与生词本",
                             ["weakWords"] = JsonSerializer.SerializeToNode(_storage.LoadWeakWords(), StorageService.JsonOptions),
                             ["stats"] = JsonSerializer.SerializeToNode(_storage.LoadStats(), StorageService.JsonOptions),
-                            ["knowledgePacks"] = JsonSerializer.SerializeToNode(_storage.LoadAllKnowledgePacks(), StorageService.JsonOptions),
-                            ["settings"] = JsonSerializer.SerializeToNode(_storage.LoadSettings(), StorageService.JsonOptions)
+                            ["knowledgePacks"] = JsonSerializer.SerializeToNode(_storage.LoadKnowledgePacksLazy(sAfterImport.EnabledBooks), StorageService.JsonOptions),
+                            ["settings"] = JsonSerializer.SerializeToNode(sAfterImport, StorageService.JsonOptions)
                         };
                     }
                     catch (Exception ex)
@@ -2017,10 +2033,11 @@ public partial class MainWindow : Window
                 var syncRes = await _cloud.SyncAsync(cloudCfg, _storage, mode);
                 if (syncRes["ok"]?.GetValue<bool>() == true)
                 {
+                    var sAfterSync = _storage.LoadSettings();
                     syncRes["weakWords"] = JsonSerializer.SerializeToNode(_storage.LoadWeakWords(), StorageService.JsonOptions);
                     syncRes["stats"] = JsonSerializer.SerializeToNode(_storage.LoadStats(), StorageService.JsonOptions);
-                    syncRes["knowledgePacks"] = JsonSerializer.SerializeToNode(_storage.LoadAllKnowledgePacks(), StorageService.JsonOptions);
-                    syncRes["settings"] = JsonSerializer.SerializeToNode(_storage.LoadSettings(), StorageService.JsonOptions);
+                    syncRes["knowledgePacks"] = JsonSerializer.SerializeToNode(_storage.LoadKnowledgePacksLazy(sAfterSync.EnabledBooks), StorageService.JsonOptions);
+                    syncRes["settings"] = JsonSerializer.SerializeToNode(sAfterSync, StorageService.JsonOptions);
                     if (fromSettingsWindow) SyncStateToPetWindow();
                     else SyncStateToSettingsWindow();
                 }

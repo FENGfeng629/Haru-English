@@ -164,6 +164,8 @@ public class KnowledgePack
     public string Category { get; set; } = "vocabulary"; // toefl | blender | antigravity | vocabulary | custom
     public bool BuiltIn { get; set; } = false;
     public bool Enabled { get; set; } = true;
+    public int EntryCount { get; set; } = 0;
+    public bool LazyUnloaded { get; set; } = false;
     public string UpdatedAt { get; set; } = DateTime.UtcNow.ToString("o");
     public List<KnowledgeEntry> Entries { get; set; } = new();
 }

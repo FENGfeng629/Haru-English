@@ -141,6 +141,34 @@ public class StorageService
         File.WriteAllText(VocabProgressPath, JsonSerializer.Serialize(store, JsonOptions));
     }
 
+    private sealed record BuiltInBookMeta(
+        string BookId,
+        string FileName,
+        string Name,
+        string Description,
+        string Level,
+        string Category,
+        int KnownCount,
+        int Order);
+
+    private static readonly BuiltInBookMeta[] BuiltInCatalog =
+    {
+        new("primary", "primary.json", "小学核心词", "人教版小学英语全阶段核心词汇（开源词库清洗）", "Primary", "basic", 819, 1),
+        new("junior", "junior.json", "初中核心词", "初中英语核心大纲词库（开源词库清洗）", "Junior", "basic", 1987, 2),
+        new("senior", "senior.json", "高中核心词", "高中英语核心大纲词库（开源词库清洗）", "Senior", "basic", 3743, 3),
+        new("cet4", "cet4.json", "大学四级 CET-4", "大学英语四级核心高频词库（开源词库清洗）", "CET-4", "college", 4544, 4),
+        new("cet6", "cet6.json", "大学六级 CET-6", "大学英语六级核心高频词库（开源词库清洗）", "CET-6", "college", 3991, 5),
+        new("kaoyan", "kaoyan.json", "考研核心词", "全国硕士研究生入学考试英语大纲词库（开源词库清洗）", "Kaoyan", "college", 5047, 6),
+        new("toefl", "toefl.json", "托福 TOEFL", "托福 iBT 全量核心高频词库，含音标、词性、学科分类与双语例句。", "TOEFL", "abroad", 4264, 7),
+        new("ielts", "ielts.json", "雅思 IELTS", "雅思学术与高频核心词库（开源词库清洗）", "IELTS", "abroad", 3427, 8),
+        new("blender", "blender.json", "Blender 3D 界面与操作", "Blender 3D 建模/材质/渲染常用菜单、操作与快捷键图鉴。", "Blender", "software", 380, 9),
+        new("antigravity", "antigravity.json", "Antigravity 界面与命令", "Antigravity 编程工作流、斜杠命令与面板术语图鉴。", "Antigravity", "software", 164, 10),
+        new("dev_compiler", "dev_compiler.json", "编程与编译高频词", "编译器报错、终端命令行、Git 与调试高频工程术语。", "Dev", "software", 181, 11)
+    };
+
+    private static readonly Dictionary<string, BuiltInBookMeta> BuiltInCatalogMap =
+        BuiltInCatalog.ToDictionary(m => m.BookId, StringComparer.OrdinalIgnoreCase);
+
     public List<KnowledgePack> LoadAllKnowledgePacks()
     {
         var packs = new List<KnowledgePack>();
@@ -152,7 +180,11 @@ public class StorageService
                 var pack = JsonSerializer.Deserialize<KnowledgePack>(json, JsonOptions);
                 if (pack != null)
                 {
+                    if (BuiltInCatalogMap.ContainsKey(pack.Id) || BuiltInCatalogMap.ContainsKey(pack.BookId))
+                        pack.BuiltIn = true;
                     NormalizePack(pack);
+                    pack.EntryCount = pack.Entries.Count;
+                    pack.LazyUnloaded = false;
                     packs.Add(pack);
                 }
             }
@@ -161,11 +193,127 @@ public class StorageService
                 // Skip invalid files gracefully
             }
         }
+        return SortPacks(packs);
+    }
+
+    /// <summary>
+    /// Lazy-loading pack loader: only deserializes full entries for enabled built-in books (and custom packs).
+    /// Disabled built-in books return lightweight metadata stubs with 0 entry memory.
+    /// </summary>
+    public List<KnowledgePack> LoadKnowledgePacksLazy(IEnumerable<string>? enabledBookIds)
+    {
+        var enabledSet = new HashSet<string>(
+            (enabledBookIds ?? Array.Empty<string>())
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+
+        var packs = new List<KnowledgePack>();
+        var handledIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var meta in BuiltInCatalog)
+        {
+            handledIds.Add(meta.BookId);
+            if (enabledSet.Contains(meta.BookId))
+            {
+                var loaded = LoadSingleKnowledgePack(meta.BookId);
+                if (loaded != null)
+                {
+                    loaded.Enabled = true;
+                    packs.Add(loaded);
+                    continue;
+                }
+            }
+
+            // Unenabled built-in book: metadata-only stub (0 entry memory, no file read)
+            packs.Add(new KnowledgePack
+            {
+                Id = meta.BookId,
+                BookId = meta.BookId,
+                Name = meta.Name,
+                Description = meta.Description,
+                Level = meta.Level,
+                Category = meta.Category,
+                BuiltIn = true,
+                Enabled = false,
+                EntryCount = meta.KnownCount,
+                LazyUnloaded = true,
+                Entries = new List<KnowledgeEntry>()
+            });
+        }
+
+        // Load any user custom packs (non-built-in)
+        foreach (var file in Directory.GetFiles(KnowledgeDir, "*.json"))
+        {
+            var stem = Path.GetFileNameWithoutExtension(file);
+            if (handledIds.Contains(stem)) continue;
+            try
+            {
+                var json = File.ReadAllText(file);
+                var pack = JsonSerializer.Deserialize<KnowledgePack>(json, JsonOptions);
+                if (pack != null)
+                {
+                    NormalizePack(pack);
+                    pack.EntryCount = pack.Entries.Count;
+                    pack.LazyUnloaded = false;
+                    packs.Add(pack);
+                }
+            }
+            catch
+            {
+                // Skip invalid files gracefully
+            }
+        }
+
+        return SortPacks(packs);
+    }
+
+    public KnowledgePack? LoadSingleKnowledgePack(string bookId)
+    {
+        if (string.IsNullOrWhiteSpace(bookId)) return null;
+        var safeId = SanitizeId(bookId.Trim());
+        var path = Path.Combine(KnowledgeDir, $"{safeId}.json");
+        if (!File.Exists(path) && BuiltInCatalogMap.TryGetValue(safeId, out var metaFallback))
+        {
+            var srcPath = Path.Combine(AppContext.BaseDirectory, "src", "data", "vocab", metaFallback.FileName);
+            if (File.Exists(srcPath))
+            {
+                try { File.Copy(srcPath, path, overwrite: false); } catch { }
+                path = File.Exists(path) ? path : srcPath;
+            }
+        }
+        if (!File.Exists(path)) return null;
+
+        try
+        {
+            var json = File.ReadAllText(path);
+            var pack = JsonSerializer.Deserialize<KnowledgePack>(json, JsonOptions);
+            if (pack == null) return null;
+            if (BuiltInCatalogMap.TryGetValue(safeId, out var meta))
+            {
+                pack.Id = meta.BookId;
+                pack.BookId = meta.BookId;
+                pack.BuiltIn = true;
+                if (string.IsNullOrWhiteSpace(pack.Name)) pack.Name = meta.Name;
+                if (string.IsNullOrWhiteSpace(pack.Description)) pack.Description = meta.Description;
+                if (string.IsNullOrWhiteSpace(pack.Level)) pack.Level = meta.Level;
+                pack.Category = meta.Category;
+            }
+            NormalizePack(pack);
+            pack.EntryCount = pack.Entries.Count;
+            pack.LazyUnloaded = false;
+            return pack;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static List<KnowledgePack> SortPacks(List<KnowledgePack> packs)
+    {
         return packs
-            .OrderByDescending(p => p.Id == "toefl")
-            .ThenByDescending(p => p.Id == "blender")
-            .ThenByDescending(p => p.Id == "antigravity")
-            .ThenByDescending(p => p.Id == "dev_compiler")
+            .OrderBy(p => BuiltInCatalogMap.TryGetValue(p.Id, out var m) ? m.Order : 999)
             .ThenByDescending(p => p.BuiltIn)
             .ThenBy(p => p.Name)
             .ToList();
@@ -411,38 +559,22 @@ public class StorageService
     private void EnsureBuiltInVocabBooks()
     {
         var vocabDir = Path.Combine(AppContext.BaseDirectory, "src", "data", "vocab");
-        var seedFiles = new (string fileName, string bookId)[]
+        foreach (var meta in BuiltInCatalog)
         {
-            ("toefl.json", "toefl"),
-            ("blender.json", "blender"),
-            ("antigravity.json", "antigravity"),
-            ("dev_compiler.json", "dev_compiler")
-        };
-
-        foreach (var (fileName, bookId) in seedFiles)
-        {
-            var destPath = Path.Combine(KnowledgeDir, $"{bookId}.json");
+            var destPath = Path.Combine(KnowledgeDir, $"{meta.BookId}.json");
             if (File.Exists(destPath)) continue;
 
-            var srcPath = Path.Combine(vocabDir, fileName);
+            var srcPath = Path.Combine(vocabDir, meta.FileName);
             if (!File.Exists(srcPath)) continue;
 
             try
             {
-                var json = File.ReadAllText(srcPath);
-                var pack = JsonSerializer.Deserialize<KnowledgePack>(json, JsonOptions);
-                if (pack != null)
-                {
-                    pack.Id = bookId;
-                    pack.BookId = bookId;
-                    pack.BuiltIn = true;
-                    NormalizePack(pack);
-                    File.WriteAllText(destPath, JsonSerializer.Serialize(pack, JsonOptions));
-                }
+                // Zero-deserialization fast copy so unenabled packs consume 0 RAM at startup
+                File.Copy(srcPath, destPath, overwrite: false);
             }
             catch
             {
-                // Ignore malformed seed file gracefully
+                // Ignore copy errors gracefully
             }
         }
     }

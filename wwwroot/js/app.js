@@ -2101,11 +2101,26 @@
   }
 
   // ==================== SRS DAILY ACTIVE POOL + DUAL-TRACK REVIEW + 3-TIER PROGRESSIVE QUIZ ====================
-  const ALL_BUILTIN_BOOKS = ["toefl", "blender", "antigravity", "dev_compiler"];
+  const ALL_BUILTIN_BOOKS = [
+    "primary", "junior", "senior",
+    "cet4", "cet6", "kaoyan",
+    "toefl", "ielts",
+    "blender", "antigravity", "dev_compiler"
+  ];
+  const DEFAULT_ENABLED_BOOKS = ["toefl", "blender", "antigravity", "dev_compiler"];
+  const GENERAL_ENGLISH_BOOKS = ["toefl", "ielts", "kaoyan", "cet6", "cet4", "senior", "junior", "primary"];
+  const SOFTWARE_ATLAS_BOOKS = ["blender", "antigravity", "dev_compiler"];
+  const BOOK_GROUPS = [
+    { id: "basic", title: "基础学段（小 / 初 / 高）", books: ["primary", "junior", "senior"] },
+    { id: "college", title: "大学考级（四 / 六 / 考研）", books: ["cet4", "cet6", "kaoyan"] },
+    { id: "abroad", title: "留学备考（托福 / 雅思）", books: ["toefl", "ielts"] },
+    { id: "software", title: "桌面软件图鉴", books: ["blender", "antigravity", "dev_compiler"] }
+  ];
   const SRS_TEN_MIN_MS = 10 * 60 * 1000;
   const SRS_ONE_DAY_MS = 24 * 60 * 60 * 1000;
   const SRS_THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
   const SRS_SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+  const _pendingBookLoads = new Map();
 
   function getEnabledBooks() {
     const raw = state.settings?.enabledBooks;
@@ -2113,7 +2128,58 @@
       const cleaned = raw.filter((id) => ALL_BUILTIN_BOOKS.includes(id));
       if (cleaned.length > 0) return [...new Set(cleaned)];
     }
-    return [...ALL_BUILTIN_BOOKS];
+    return [...DEFAULT_ENABLED_BOOKS];
+  }
+
+  async function ensureBookLoaded(bookId) {
+    const id = normalizeBookId(bookId);
+    if (!id || id === "all" || id === "weak" || id === "daily") return null;
+    const existing = (state.knowledgePacks || []).find((p) => normalizeBookId(p.id || p.bookId) === id);
+    if (existing && !existing.lazyUnloaded && Array.isArray(existing.entries) && existing.entries.length > 0) {
+      return existing;
+    }
+    if (_pendingBookLoads.has(id)) return _pendingBookLoads.get(id);
+    const task = (async () => {
+      try {
+        const res = await HostBridge.rpc("loadKnowledgePack", { bookId: id });
+        if (res && res.ok && res.pack) {
+          const loaded = res.pack;
+          loaded.lazyUnloaded = false;
+          loaded.enabled = true;
+          loaded.entryCount = Array.isArray(loaded.entries) ? loaded.entries.length : (loaded.entryCount || 0);
+          const idx = (state.knowledgePacks || []).findIndex((p) => normalizeBookId(p.id || p.bookId) === id);
+          if (idx >= 0) state.knowledgePacks[idx] = loaded;
+          else state.knowledgePacks.push(loaded);
+          return loaded;
+        }
+      } catch (err) {
+        console.warn("[VocabLazyLoad] failed:", id, err);
+      } finally {
+        _pendingBookLoads.delete(id);
+      }
+      return existing || null;
+    })();
+    _pendingBookLoads.set(id, task);
+    return task;
+  }
+
+  async function ensureBooksLoaded(bookIds) {
+    const ids = [...new Set((bookIds || []).map((id) => normalizeBookId(id)).filter(Boolean))];
+    await Promise.all(ids.map((id) => ensureBookLoaded(id)));
+  }
+
+  function unloadDisabledBuiltInPacks(enabledList) {
+    const enabledSet = new Set(enabledList || getEnabledBooks());
+    (state.knowledgePacks || []).forEach((pack) => {
+      const id = normalizeBookId(pack.id || pack.bookId);
+      if (!ALL_BUILTIN_BOOKS.includes(id)) return;
+      if (!enabledSet.has(id) && !pack.lazyUnloaded && Array.isArray(pack.entries) && pack.entries.length > 0) {
+        pack.entryCount = pack.entries.length;
+        pack.entries = [];
+        pack.lazyUnloaded = true;
+        pack.enabled = false;
+      }
+    });
   }
 
   function applyEnabledBooksVisibility() {
@@ -2207,15 +2273,20 @@
   function buildAllEntriesIndex(includeAllBooks = false) {
     const map = new Map();
     const enabledSet = new Set(getEnabledBooks());
-    const byBook = { toefl: [], blender: [], antigravity: [], dev_compiler: [], all: [] };
+    const byBook = { all: [] };
+    ALL_BUILTIN_BOOKS.forEach((id) => { byBook[id] = []; });
+    const seenPerBook = new Map();
     (state.knowledgePacks || []).forEach((pack) => {
-      if (pack.enabled === false) return;
+      if (!includeAllBooks && pack.enabled === false) return;
       const bId = normalizeBookId(pack.bookId || pack.id || "custom");
       if (!includeAllBooks && ALL_BUILTIN_BOOKS.includes(bId) && !enabledSet.has(bId)) return;
-      (pack.entries || []).forEach((e) => {
+      if (!Array.isArray(pack.entries) || pack.entries.length === 0) return;
+      if (!byBook[bId]) byBook[bId] = [];
+      if (!seenPerBook.has(bId)) seenPerBook.set(bId, new Set());
+      const bookSeen = seenPerBook.get(bId);
+      pack.entries.forEach((e) => {
         if (!e || !e.word || !e.meaning) return;
         const key = e.word.trim().toLowerCase();
-        if (map.has(key)) return;
         const normBookId = normalizeBookId(e.bookId || bId);
         const norm = {
           id: e.id || "",
@@ -2233,12 +2304,15 @@
           level: e.level || pack.level || "TOEFL",
           _bookName: pack.name || getBookDisplayName(normBookId)
         };
-        map.set(key, norm);
-        byBook.all.push(norm);
-        if (normBookId === "toefl") byBook.toefl.push(norm);
-        else if (normBookId === "blender") byBook.blender.push(norm);
-        else if (normBookId === "antigravity") byBook.antigravity.push(norm);
-        else if (normBookId === "dev_compiler") byBook.dev_compiler.push(norm);
+        if (!bookSeen.has(key)) {
+          bookSeen.add(key);
+          if (!byBook[normBookId]) byBook[normBookId] = [];
+          byBook[normBookId].push(norm);
+        }
+        if (!map.has(key)) {
+          map.set(key, norm);
+          byBook.all.push(norm);
+        }
       });
     });
     return { map, byBook };
@@ -2492,7 +2566,14 @@
 
   function getBookDisplayName(bookId) {
     if (bookId === "daily") return "今日词袋";
+    if (bookId === "primary") return "小学核心词";
+    if (bookId === "junior") return "初中核心词";
+    if (bookId === "senior") return "高中核心词";
+    if (bookId === "cet4") return "四级 CET-4";
+    if (bookId === "cet6") return "六级 CET-6";
+    if (bookId === "kaoyan") return "考研核心词";
     if (bookId === "toefl" || bookId === "toefl_core") return "托福 TOEFL";
+    if (bookId === "ielts") return "雅思 IELTS";
     if (bookId === "blender" || bookId === "blender_3d") return "Blender 3D";
     if (bookId === "antigravity") return "Antigravity";
     if (bookId === "dev_compiler") return "编程与编译";
@@ -2911,8 +2992,74 @@
     }
   }
 
+  const BB_VOCAB_SHORT_LABELS = {
+    primary: "小学",
+    junior: "初中",
+    senior: "高中",
+    cet4: "四级",
+    cet6: "六级",
+    kaoyan: "考研",
+    toefl: "托福",
+    ielts: "雅思"
+  };
+
   function getBlackboardChapters() {
     const { grouped, books, allPool } = getAtlasGroupedByBook();
+    if (state.quizTrack === "books") {
+      const enabledSet = new Set(getEnabledBooks());
+      let vocabBooks = GENERAL_ENGLISH_BOOKS.filter((b) => enabledSet.has(b));
+      if (!vocabBooks.length) vocabBooks = ["toefl"];
+      if (!state.blackboard.vocabBook || !vocabBooks.includes(state.blackboard.vocabBook)) {
+        state.blackboard.vocabBook = vocabBooks.includes("toefl") ? "toefl" : vocabBooks[0];
+      }
+      const activeBook = state.blackboard.vocabBook;
+      const { byBook } = buildAllEntriesIndex(true);
+      const bookEntries = byBook[activeBook] || [];
+      if (!bookEntries.length) {
+        return {
+          chapters: [],
+          allPool,
+          bookId: activeBook,
+          showBookPills: true,
+          books: vocabBooks,
+          isVocabBooks: true,
+          needsLazyLoad: activeBook,
+          unitPage: 0,
+          totalUnitPages: 1
+        };
+      }
+      const UNIT_SIZE = 20;
+      const UNITS_PER_PAGE = 8;
+      const totalUnits = Math.ceil(bookEntries.length / UNIT_SIZE);
+      const totalUnitPages = Math.max(1, Math.ceil(totalUnits / UNITS_PER_PAGE));
+      const unitPage = Math.max(0, Math.min(state.blackboard.vocabUnitPage || 0, totalUnitPages - 1));
+      state.blackboard.vocabUnitPage = unitPage;
+
+      const startUnit = unitPage * UNITS_PER_PAGE;
+      const endUnit = Math.min(totalUnits, startUnit + UNITS_PER_PAGE);
+      const chapters = [];
+      for (let u = startUnit; u < endUnit; u++) {
+        const slice = bookEntries.slice(u * UNIT_SIZE, (u + 1) * UNIT_SIZE);
+        if (slice.length) {
+          chapters.push({
+            name: `第 ${u + 1} 组`,
+            items: slice
+          });
+        }
+      }
+      return {
+        chapters,
+        allPool: bookEntries,
+        bookId: activeBook,
+        showBookPills: true,
+        books: vocabBooks,
+        isVocabBooks: true,
+        needsLazyLoad: null,
+        unitPage,
+        totalUnitPages,
+        totalUnits
+      };
+    }
     if (state.quizTrack === "atlas") {
       if (!books.includes(state.blackboard.book)) state.blackboard.book = books[0] || "blender";
       const secMap = grouped[state.blackboard.book] || new Map();
@@ -3308,7 +3455,26 @@
     if (!body) return;
     document.getElementById("btn-header-restudy")?.classList.add("hidden");
 
-    const { chapters, allPool, bookId, showBookPills, books } = getBlackboardChapters();
+    const {
+      chapters,
+      allPool,
+      bookId,
+      showBookPills,
+      books,
+      isVocabBooks,
+      needsLazyLoad,
+      unitPage = 0,
+      totalUnitPages = 1
+    } = getBlackboardChapters();
+    if (needsLazyLoad) {
+      body.innerHTML = `<div class="bb-surface"><div class="empty-state" style="color:#FAF6EE">正在按需加载「${escapeHtml(getBookDisplayName(needsLazyLoad))}」词库...</div></div>`;
+      ensureBookLoaded(needsLazyLoad).then(() => {
+        if (state.activePanel === "quiz" && state.blackboard.active) {
+          renderBlackboardClassroom(false, false);
+        }
+      });
+      return;
+    }
     if (!chapters.length) {
       body.innerHTML = `<div class="bb-surface"><div class="empty-state" style="color:#FAF6EE">当前暂无可展示词条。</div></div>`;
       return;
@@ -3323,6 +3489,7 @@
 
     const topTabs = [
       { id: "atlas", label: "场景图鉴" },
+      { id: "books", label: "词书精背" },
       { id: "learn", label: "今日词单" },
       { id: "review", label: "专攻复习" }
     ];
@@ -3394,15 +3561,32 @@
         ${rightControlsHtml}
       `;
     } else {
+      const activeBookVal = isVocabBooks ? bookId : state.blackboard.book;
       const bookPillsHtml = showBookPills
         ? `<div class="bb-book-mini-pills">
-             ${books.map((b) => `<button type="button" class="bb-book-mini ${b === state.blackboard.book ? "active" : ""}" data-bb-book="${b}">${escapeHtml((ATLAS_BOOK_LABELS[b] || b).replace(/^[^\s]+\s+/, ""))}</button>`).join("")}
+             ${books.map((b) => {
+               const label = isVocabBooks
+                 ? (BB_VOCAB_SHORT_LABELS[b] || getBookDisplayName(b))
+                 : (ATLAS_BOOK_LABELS[b] || b).replace(/^[^\s]+\s+/, "");
+               return `<button type="button" class="bb-book-mini ${b === activeBookVal ? "active" : ""}" data-bb-book="${b}">${escapeHtml(label)}</button>`;
+             }).join("")}
            </div>`
         : "";
+      const unitPagerHtml = (isVocabBooks && totalUnitPages > 1)
+        ? `<div class="bb-book-mini-pills" style="margin-left:4px;">
+             <button type="button" class="bb-book-mini" id="bb-unit-page-prev" ${unitPage <= 0 ? "disabled" : ""} title="上一批词组">‹</button>
+             <span style="font-size:11px;color:rgba(250,246,238,0.68);padding:0 3px;">${unitPage + 1}/${totalUnitPages}</span>
+             <button type="button" class="bb-book-mini" id="bb-unit-page-next" ${unitPage >= totalUnitPages - 1 ? "disabled" : ""} title="下一批词组">›</button>
+           </div>`
+        : "";
+      const kickerText = isVocabBooks
+        ? `${getBookDisplayName(bookId)} · ${activeChapter.name}`
+        : activeChapter.name;
       topbarEl.innerHTML = `
         <div class="bb-topbar-left">
-          <span class="bb-section-kicker">${escapeHtml(activeChapter.name)}</span>
+          <span class="bb-section-kicker">${escapeHtml(kickerText)}</span>
           ${bookPillsHtml}
+          ${unitPagerHtml}
         </div>
         ${rightControlsHtml}
       `;
@@ -3550,15 +3734,40 @@
     });
 
     topbarEl.querySelectorAll("[data-bb-book]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         stopBlackboardLecture();
-        state.blackboard.book = btn.dataset.bbBook;
+        const nextBook = btn.dataset.bbBook;
+        if (state.quizTrack === "books") {
+          state.blackboard.vocabBook = nextBook;
+          state.blackboard.vocabUnitPage = 0;
+        } else {
+          state.blackboard.book = nextBook;
+        }
         state.blackboard.view = "split";
         state.blackboard.quiz = null;
         state.blackboard.section = "";
         state.blackboard.pageIndex = 0;
+        await ensureBookLoaded(nextBook);
         renderBlackboardClassroom(false, false);
       });
+    });
+
+    document.getElementById("bb-unit-page-prev")?.addEventListener("click", () => {
+      if ((state.blackboard.vocabUnitPage || 0) <= 0) return;
+      stopBlackboardLecture();
+      state.blackboard.vocabUnitPage = (state.blackboard.vocabUnitPage || 0) - 1;
+      state.blackboard.section = "";
+      state.blackboard.pageIndex = 0;
+      renderBlackboardClassroom(false, false);
+    });
+
+    document.getElementById("bb-unit-page-next")?.addEventListener("click", () => {
+      if ((state.blackboard.vocabUnitPage || 0) >= totalUnitPages - 1) return;
+      stopBlackboardLecture();
+      state.blackboard.vocabUnitPage = (state.blackboard.vocabUnitPage || 0) + 1;
+      state.blackboard.section = "";
+      state.blackboard.pageIndex = 0;
+      renderBlackboardClassroom(false, false);
     });
 
     // Exit Quiz -> trigger Plan B 380ms eraser transition back to study sheet
@@ -6806,38 +7015,101 @@
 
   function renderKnowledgePacksList() {
     const list = document.getElementById("knowledge-packs-list");
+    if (!list) return;
     list.innerHTML = "";
-    state.knowledgePacks.forEach((pack) => {
-      const card = document.createElement("div");
-      card.className = "pack-card";
-      card.innerHTML = `
-        <div>
-          <div class="word-main">${escapeHtml(pack.name)} <span class="level-pill">${escapeHtml(pack.level)}</span> ${pack.builtIn ? '<span class="mini-tag-btn">内置</span>' : '<span class="mini-tag-btn">自定义</span>'}</div>
-          <div class="word-meta">${escapeHtml(pack.description || "")} · 共 ${(pack.entries || []).length} 条</div>
-        </div>
-        <div class="word-actions">
-          <label style="font-size:12px;color:var(--text-secondary);display:inline-flex;align-items:center;gap:7px;cursor:pointer;">
-            <span>参与测验</span>
-            <span class="s-switch"><input type="checkbox" ${pack.enabled !== false ? "checked" : ""} data-enable /><span class="s-switch-track"></span></span>
-          </label>
-          ${!pack.builtIn ? `<button class="mini-tag-btn danger" data-del>删除</button>` : ""}
-        </div>
-      `;
-      card.querySelector("[data-enable]").onchange = async (ev) => {
-        pack.enabled = ev.target.checked;
-        await HostBridge.rpc("saveKnowledgePack", pack);
-        updateWordsSidebarSummary();
-      };
-      const delBtn = card.querySelector("[data-del]");
-      if (delBtn) {
-        delBtn.onclick = async () => {
-          const res = await HostBridge.rpc("deleteKnowledgePack", { id: pack.id });
-          if (res && res.packs) state.knowledgePacks = res.packs;
-          renderKnowledgePacksList();
-        };
-      }
-      list.appendChild(card);
+    const enabledSet = new Set(getEnabledBooks());
+    const packMap = new Map();
+    (state.knowledgePacks || []).forEach((p) => {
+      packMap.set(normalizeBookId(p.id || p.bookId), p);
     });
+
+    const appendGroup = (title, packs) => {
+      if (!packs.length) return;
+      const heading = document.createElement("div");
+      heading.className = "book-drawer-group-title";
+      heading.style.margin = "10px 0 6px";
+      heading.textContent = title;
+      list.appendChild(heading);
+
+      packs.forEach((pack) => {
+        const bId = normalizeBookId(pack.id || pack.bookId);
+        const isBuiltIn = ALL_BUILTIN_BOOKS.includes(bId);
+        const isOn = isBuiltIn ? enabledSet.has(bId) : pack.enabled !== false;
+        const count = pack.entryCount || (pack.entries || []).length;
+        const memTag = isBuiltIn
+          ? (isOn && !pack.lazyUnloaded
+              ? '<span class="mini-tag-btn" style="color:var(--accent);border-color:var(--accent);">已加载</span>'
+              : '<span class="mini-tag-btn" style="opacity:0.72;">未加载 · 0 内存</span>')
+          : '<span class="mini-tag-btn">自定义</span>';
+
+        const card = document.createElement("div");
+        card.className = "pack-card";
+        card.innerHTML = `
+          <div>
+            <div class="word-main">${escapeHtml(pack.name)} <span class="level-pill">${escapeHtml(pack.level || "")}</span> ${memTag}</div>
+            <div class="word-meta">${escapeHtml(pack.description || "")} · 共 ${count.toLocaleString()} 词</div>
+          </div>
+          <div class="word-actions">
+            <label style="font-size:12px;color:var(--text-secondary);display:inline-flex;align-items:center;gap:7px;cursor:pointer;">
+              <span>${isBuiltIn ? "启用词书" : "参与测验"}</span>
+              <span class="s-switch"><input type="checkbox" ${isOn ? "checked" : ""} data-enable /><span class="s-switch-track"></span></span>
+            </label>
+            ${!pack.builtIn ? `<button class="mini-tag-btn danger" data-del>删除</button>` : ""}
+          </div>
+        `;
+        card.querySelector("[data-enable]").onchange = async (ev) => {
+          const checked = ev.target.checked;
+          if (isBuiltIn) {
+            let nextEnabled = getEnabledBooks().filter((id) => id !== bId);
+            if (checked) {
+              nextEnabled.push(bId);
+            } else if (nextEnabled.length === 0) {
+              ev.target.checked = true;
+              return;
+            }
+            state.settings.enabledBooks = nextEnabled;
+            state.settings.dailyFocusBooks = [...nextEnabled];
+            state.settings.quizPackId = nextEnabled.length === 1 ? nextEnabled[0] : "all";
+            if (checked) {
+              await ensureBookLoaded(bId);
+            } else {
+              unloadDisabledBuiltInPacks(nextEnabled);
+            }
+            applyEnabledBooksVisibility();
+            renderDailyFocusBooksUI();
+            populateQuizPackDropdown();
+            rebuildUntaughtDailyQueue();
+            renderWeakWordsList();
+            renderKnowledgePacksList();
+            autoSaveSettings();
+          } else {
+            pack.enabled = checked;
+            await HostBridge.rpc("saveKnowledgePack", pack);
+            updateWordsSidebarSummary();
+          }
+        };
+        const delBtn = card.querySelector("[data-del]");
+        if (delBtn) {
+          delBtn.onclick = async () => {
+            const res = await HostBridge.rpc("deleteKnowledgePack", { id: pack.id });
+            if (res && res.packs) state.knowledgePacks = res.packs;
+            renderKnowledgePacksList();
+          };
+        }
+        list.appendChild(card);
+      });
+    };
+
+    BOOK_GROUPS.forEach((grp) => {
+      const grpPacks = grp.books.map((id) => packMap.get(id)).filter(Boolean);
+      appendGroup(grp.title, grpPacks);
+    });
+
+    const customPacks = (state.knowledgePacks || []).filter((p) => !ALL_BUILTIN_BOOKS.includes(normalizeBookId(p.id || p.bookId)));
+    if (customPacks.length > 0) {
+      appendGroup("自定义导入词库", customPacks);
+    }
+
     updateWordsSidebarSummary();
   }
 
@@ -6849,7 +7121,7 @@
       ? Math.round((s.totalQuizCorrect * 100) / (s.totalQuizCorrect + s.totalQuizWrong)) + "%"
       : "—";
     const unmastered = state.weakWords.filter((w) => !w.mastered).length;
-    const totalKnowledge = state.knowledgePacks.reduce((acc2, p) => acc2 + (p.entries?.length || 0), 0);
+    const totalKnowledge = state.knowledgePacks.reduce((acc2, p) => acc2 + (p.entryCount || p.entries?.length || 0), 0);
 
     document.getElementById("stats-dashboard").innerHTML = `
       <div class="stat-card"><div class="stat-value">${st.taughtToday} / ${st.goal}</div><div class="stat-label">今日已完成词数</div></div>
@@ -7344,7 +7616,7 @@
     });
 
     document.querySelectorAll("[data-enable-book]").forEach((cb) => {
-      cb.addEventListener("change", () => {
+      cb.addEventListener("change", async () => {
         const enabled = Array.from(document.querySelectorAll("[data-enable-book]"))
           .filter((el) => el.checked)
           .map((el) => el.dataset.enableBook);
@@ -7352,6 +7624,7 @@
           cb.checked = true;
           return;
         }
+        const toggledId = cb.dataset.enableBook;
         state.settings.enabledBooks = enabled;
         state.settings.dailyFocusBooks = [...enabled];
         const nextPack = enabled.length === 1 ? enabled[0] : "all";
@@ -7366,11 +7639,17 @@
         if (ALL_BUILTIN_BOOKS.includes(vocabView.book) && !enabled.includes(vocabView.book)) {
           vocabView.book = "daily";
         }
+        if (cb.checked && toggledId) {
+          await ensureBookLoaded(toggledId);
+        } else {
+          unloadDisabledBuiltInPacks(enabled);
+        }
         applyEnabledBooksVisibility();
         renderDailyFocusBooksUI();
         populateQuizPackDropdown();
         rebuildUntaughtDailyQueue();
         renderWeakWordsList();
+        renderKnowledgePacksList();
         autoSaveSettings();
       });
     });

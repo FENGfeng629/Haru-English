@@ -887,24 +887,101 @@
   function syncWindowBoundsNow(_mySeq) {
     const workW = state.workArea.width || 1920;
     const workH = state.workArea.height || 1032;
+    const activeScale = getActiveScale();
+    const { width: petW, height: petH } = getPetDimensions(activeScale);
+    const { dockW, dockH } = getDockMetrics(activeScale);
+    const petX = state.petPos.x;
+    const petY = state.petPos.y;
+    const anchor = document.getElementById("pet-anchor");
+    const flipLeft = anchor ? anchor.classList.contains("flip-left") : false;
 
-    // MainWindow stays permanently fixed at the full monitor WorkArea (0, 0, workW, workH).
-    // All empty pixels are 100% click-through via WS_EX_TRANSPARENT, so opening/switching/closing
-    // bubbles, floating panels, or Blackboard NEVER resizes the WebView2 HWND (zero flicker!).
-    state.winBounds = { x: 0, y: 0, w: workW, h: workH };
-    clearTimeout(stageSafetyTimer);
-    applyLocalLayout();
+    // COMPACT MainWindow around [Haru + Side Dock + 150px top bubble headroom] ONLY (~360x620 DIP when idle):
+    // 1. Leaves >88% of desktop completely uncovered so all desktop icons & apps are 100% natively clickable!
+    // 2. Top bubble headroom ensures clicking Haru / showing / hiding speech bubbles triggers ZERO HWND resize!
+    const dockExtra = Math.round(14 * activeScale);
+    const bubbleHeadroom = 150;
+    let minX = (flipLeft ? petX - dockW - dockExtra : petX) - 24;
+    let maxX = (flipLeft ? petX + petW : petX + petW + dockW + dockExtra) + 24;
+    let minY = Math.min(petY - bubbleHeadroom, petY + petH - dockH);
+    let maxY = petY + petH;
+
+    const bubble = document.getElementById("speech-bubble");
+    if (bubble && !bubble.classList.contains("hidden")) {
+      const bm = positionSpeechBubble(activeScale);
+      if (bm) {
+        minX = Math.min(minX, bm.left);
+        maxX = Math.max(maxX, bm.right);
+        minY = Math.min(minY, bm.top - 10);
+        maxY = Math.max(maxY, bm.bottom + 10);
+      }
+    }
+
+    const miniBubble = document.getElementById("mini-idle-bubble");
+    if (miniBubble && !miniBubble.classList.contains("hidden")) {
+      minX = Math.min(minX, petX - 50);
+      maxX = Math.max(maxX, petX + petW + 50);
+      minY = Math.min(minY, petY - 82);
+    }
+
+    if (state.activePanel) {
+      const isBlackboard = state.activePanel === "quiz" && state.blackboard?.active;
+      if (isBlackboard) {
+        const bbW = state.blackboard.width || 760;
+        const bbH = state.blackboard.height || 500;
+        const bbLeft = state.blackboard.boardLeft != null ? state.blackboard.boardLeft : Math.max(16, Math.round((workW - bbW) / 2));
+        const bbTop = state.blackboard.boardTop != null ? state.blackboard.boardTop : Math.max(44, Math.round((workH - bbH) / 2));
+        minX = Math.min(minX, bbLeft - 12);
+        maxX = Math.max(maxX, bbLeft + bbW + 12);
+        minY = Math.min(minY, bbTop - 44);
+        maxY = Math.max(maxY, bbTop + bbH + 12);
+      } else {
+        // Use a consistent floating-panel footprint so switching Chat <-> Act <-> Quiz triggers ZERO HWND resize!
+        const pr = computeFloatingPanelRect(activeScale);
+        minX = Math.min(minX, pr.left - 10);
+        maxX = Math.max(maxX, pr.right + 10);
+        minY = Math.min(minY, pr.top - 10);
+        maxY = Math.max(maxY, pr.bottom + 10);
+      }
+    }
+
+    if (state.ctxDeskPos) {
+      const menu = document.getElementById("pet-context-menu");
+      if (menu && !menu.classList.contains("hidden")) {
+        const mw = menu.offsetWidth || 256;
+        const mh = menu.offsetHeight || 348;
+        const c = clampPopupToWorkArea(state.ctxDeskPos.x, state.ctxDeskPos.y, mw, mh, POPUP_SAFE_MARGIN);
+        state.ctxDeskPos = { x: c.left, y: c.top };
+        minX = Math.min(minX, c.left - 10);
+        maxX = Math.max(maxX, c.right + 10);
+        minY = Math.min(minY, c.top - 10);
+        maxY = Math.max(maxY, c.bottom + 10);
+      }
+    }
+
+    const pad = 12;
+    const x = Math.max(0, Math.floor(minX - pad));
+    const y = Math.max(0, Math.floor(minY - pad));
+    const right = Math.min(workW, Math.ceil(maxX + pad));
+    const bottom = Math.min(workH, Math.ceil(maxY + pad));
+    const w = Math.max(260, right - x);
+    const h = Math.max(300, bottom - y);
+    const clampedX = Math.max(0, Math.min(workW - w, x));
+    const clampedY = Math.max(0, Math.min(workH - h, y));
 
     const sent = state.hostWinBounds;
     const changed =
-      Math.abs(sent.x) >= 2 ||
-      Math.abs(sent.y) >= 2 ||
-      Math.abs(sent.w - workW) >= 2 ||
-      Math.abs(sent.h - workH) >= 2;
+      Math.abs(sent.x - clampedX) >= 2 ||
+      Math.abs(sent.y - clampedY) >= 2 ||
+      Math.abs(sent.w - w) >= 2 ||
+      Math.abs(sent.h - h) >= 2;
+
+    state.winBounds = { x: clampedX, y: clampedY, w, h };
+    clearTimeout(stageSafetyTimer);
+    applyLocalLayout();
 
     if (changed) {
-      state.hostWinBounds = { x: 0, y: 0, w: workW, h: workH };
-      HostBridge.setWindowBounds(0, 0, workW, workH, 0);
+      state.hostWinBounds = { x: clampedX, y: clampedY, w, h };
+      HostBridge.setWindowBounds(clampedX, clampedY, w, h, 0);
     }
     HostBridge.reportHitRects();
   }
@@ -1013,8 +1090,7 @@
       hideContextMenu();
       pointerDown = true;
       dragDidMove = false;
-      // MainWindow stays fixed at full WorkArea; always move #pet-anchor directly in CSS at 100Hz!
-      keepWindowFixed = true;
+      keepWindowFixed = !!(state.activeModal || (state.activePanel === "quiz" && state.blackboard?.active));
       origX = state.petPos.x;
       origY = state.petPos.y;
       dragWithBlackboard = !!(state.activePanel === "quiz" && state.blackboard?.active);
@@ -1540,7 +1616,7 @@
       if (wasBlackboard && state.blackboard?.active) {
         exitBlackboardMode(true);
       }
-      HostBridge.reportHitRects();
+      syncWindowBounds(true);
     };
 
     if (panelsToClose.length > 0) {

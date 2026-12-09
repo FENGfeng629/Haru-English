@@ -208,17 +208,33 @@ public partial class MainWindow : Window
         _tts = new TtsService(_storage.DataDir);
         InitializeComponent();
 
-        // Keep MainWindow permanently fixed to the monitor's full WorkArea so opening/switching/closing
-        // bubbles, floating panels, or Blackboard NEVER resizes/reallocates the WebView2 HWND (0 flicker!).
-        // All pixels outside hitRects are 100% click-through via WS_EX_TRANSPARENT.
+        // Size MainWindow COMPACTLY around [Haru + Side Dock + 150px bubble headroom] (~360x620 DIP when idle)
+        // NEVER cover the whole desktop so desktop icons & apps stay 100% natively clickable!
+        // Including top bubble headroom avoids HWND resize when clicking Haru to show/hide speech bubbles.
         _workArea = SystemParameters.WorkArea;
         var settings = _storage.LoadSettings();
         Topmost = settings.AlwaysOnTop;
 
-        Left = _workArea.Left;
-        Top = _workArea.Top;
-        Width = _workArea.Width;
-        Height = _workArea.Height;
+        double scale = Math.Clamp(settings.PetScale, 0.45, 1.65);
+        double petW = Math.Round(260 * scale);
+        double petH = Math.Round(460 * scale);
+        double petX = settings.PetX;
+        double petY = settings.PetY;
+        if (petX < 0 || petY < 0 || petX > _workArea.Width - 80 || petY > _workArea.Height - 80)
+        {
+            petX = Math.Max(16, _workArea.Width - petW - 76);
+            petY = Math.Max(20, _workArea.Height - petH - 18);
+        }
+        bool dockLeft = (_workArea.Width - (petX + petW)) < 74;
+        double minX = Math.Max(0, (dockLeft ? petX - 70 : petX) - 24);
+        double maxX = Math.Min(_workArea.Width, (dockLeft ? petX + petW : petX + petW + 70) + 24);
+        double minY = Math.Max(0, Math.Min(petY - 150, petY + petH - 345) - 14);
+        double maxY = Math.Min(_workArea.Height, petY + petH + 14);
+
+        Left = _workArea.Left + minX;
+        Top = _workArea.Top + minY;
+        Width = Math.Max(260, maxX - minX);
+        Height = Math.Max(300, maxY - minY);
 
         if (!settings.HasCompletedOnboarding)
         {
@@ -784,10 +800,13 @@ public partial class MainWindow : Window
         if (_isDraggingPet) return;
         _workArea = GetCurrentMonitorWorkArea();
 
-        double targetLeft = _workArea.Left;
-        double targetTop = _workArea.Top;
-        double targetW = Math.Max(320, Math.Round(_workArea.Width));
-        double targetH = Math.Max(320, Math.Round(_workArea.Height));
+        double targetW = Math.Clamp(Math.Round(w), 220, _workArea.Width);
+        double targetH = Math.Clamp(Math.Round(h), 220, _workArea.Height);
+        double targetRelX = Math.Clamp(Math.Round(relX), 0, Math.Max(0, _workArea.Width - targetW));
+        double targetRelY = Math.Clamp(Math.Round(relY), 0, Math.Max(0, _workArea.Height - targetH));
+
+        double targetLeft = _workArea.Left + targetRelX;
+        double targetTop = _workArea.Top + targetRelY;
 
         bool changed =
             Math.Abs(Left - targetLeft) >= 2 ||
@@ -1286,8 +1305,7 @@ public partial class MainWindow : Window
                 {
                     RevealWindowNow(immediate: true);
                     _isDraggingPet = true;
-                    // MainWindow stays fixed at full WorkArea; JS moves #pet-anchor directly at 100Hz (0 HWND resize/flicker!)
-                    _dragKeepWindowFixed = true;
+                    _dragKeepWindowFixed = keepFixed;
                     _dragMoved = false;
                     _lastDragCursor = default;
                     GetCursorPos(out _dragStartCursor);

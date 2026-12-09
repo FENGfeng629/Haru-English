@@ -121,8 +121,9 @@ public partial class SettingsWindow : Window
             EnsureInWorkAreaBounds();
         }
 
-        // Always keep SettingsWebView Visible & theme-matched so Chromium runs frames cleanly with zero flash!
-        SettingsWebView.DefaultBackgroundColor = ResolveThemeBgColor();
+        // Keep WebView2 background 100% transparent (Alpha = 0) so CSS rounded corners render
+        // smoothly with ZERO white corner pixels on Windows!
+        SettingsWebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
         SettingsWebView.Visibility = Visibility.Visible;
         ShowActivated = true;
         Opacity = 1;
@@ -228,10 +229,9 @@ public partial class SettingsWindow : Window
         try
         {
             _owner.LogFromSettings("EnsureInitializedAsync starting...");
-            var bgColor = ResolveThemeBgColor();
-            SettingsWebView.DefaultBackgroundColor = bgColor;
+            SettingsWebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
             await SettingsWebView.EnsureCoreWebView2Async(_env);
-            SettingsWebView.DefaultBackgroundColor = bgColor;
+            SettingsWebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
 
             var core = SettingsWebView.CoreWebView2;
             core.Settings.IsStatusBarEnabled = false;

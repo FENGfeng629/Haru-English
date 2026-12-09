@@ -193,30 +193,30 @@ input[type="range"]::-webkit-slider-thumb:hover {
   box-shadow: 0 3px 10px var(--accent-glow);
 }
 
-/* High-Contrast Dark Background Mode (Solid Slate Surfaces — WCAG AA, zero desktop bleed-through) */
+/* Pure OLED Carbon Black Dark Mode (zero navy-slate tint, crisp hairline borders, preserves all controls) */
 body[data-theme="dark"] {
-  --bg-app: #0F172A;
-  --bg-card: #1E293B;
-  --bg-subtle: #273549;
-  --text-primary: #F8FAFC;
-  --text-secondary: #CBD5E1;
-  --text-muted: #94A3B8;
-  --border-subtle: #334155;
+  --bg-app: #050506;
+  --bg-card: #0E0E10;
+  --bg-subtle: #18181B;
+  --text-primary: #F4F4F5;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+  --border-subtle: rgba(255, 255, 255, 0.09);
 
-  --bg-glass: rgba(15, 23, 42, 0.98);
-  --bg-glass-soft: rgba(30, 41, 59, 0.98);
-  --bg-modal: #0F172A;
-  --bg-surface: #1E293B;
-  --bg-footer: #1E293B;
-  --bg-dock: rgba(15, 23, 42, 0.96);
-  --bg-dock-hover: #0F172A;
+  --bg-glass: rgba(8, 8, 10, 0.98);
+  --bg-glass-soft: rgba(16, 16, 19, 0.98);
+  --bg-modal: #050506;
+  --bg-surface: #0E0E10;
+  --bg-footer: #0E0E10;
+  --bg-dock: rgba(10, 10, 12, 0.96);
+  --bg-dock-hover: #141417;
   --text-main: var(--text-primary);
   --text-sub: var(--text-secondary);
   --danger: #F87171;
   --danger-soft: rgba(248, 113, 113, 0.14);
   --success: #34D399;
-  --shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.62), 0 4px 14px rgba(0, 0, 0, 0.40);
-  --shadow-sm: 0 8px 22px rgba(0, 0, 0, 0.44);
+  --shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.72), 0 4px 14px rgba(0, 0, 0, 0.48);
+  --shadow-sm: 0 8px 22px rgba(0, 0, 0, 0.52);
 }
 body[data-theme="dark"][data-border="pink"] { --accent: #FF5CA0; --accent-soft: rgba(255, 92, 160, 0.18); }
 body[data-theme="dark"][data-border="blue"] { --accent: #3B82F6; --accent-soft: rgba(59, 130, 246, 0.18); }
@@ -388,9 +388,9 @@ input, textarea, select, .chat-msg-text, .bubble-en, .bubble-zh {
 }
 
 body[data-theme="dark"] .side-dock {
-  background: rgba(22, 27, 38, 0.98);
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  background: rgba(10, 10, 12, 0.98);
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.56);
 }
 
 /* Disable dock horizontal transition while scrubbing size slider so dock stays rock-steady with ZERO wobble */
@@ -408,7 +408,7 @@ body[data-theme="dark"] .side-dock {
 body[data-theme="dark"] #pet-anchor:hover .side-dock,
 body[data-theme="dark"] .side-dock:hover,
 body[data-theme="dark"] .side-dock.active-dock {
-  background: rgba(15, 23, 42, 0.94);
+  background: rgba(14, 14, 16, 0.98);
 }
 
 #pet-anchor.flip-left .side-dock {
@@ -536,8 +536,8 @@ body[data-theme="dark"] .side-dock.active-dock {
 }
 
 body[data-theme="dark"] .speech-bubble {
-  background: rgba(22, 27, 38, 0.98);
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  background: rgba(12, 12, 14, 0.98);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 .speech-bubble::after {
@@ -659,8 +659,8 @@ body[data-theme="dark"] .speech-bubble {
 }
 
 body[data-theme="dark"] .floating-card {
-  background: rgba(19, 23, 34, 0.99);
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  background: rgba(10, 10, 12, 0.99);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 #pet-anchor.open-right .floating-card {
@@ -2504,9 +2504,36 @@ body[data-view="settings"] #settings-modal.cv-settings {
   max-height: none;
   transform: none;
   animation: none;
-  border-radius: 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
   box-shadow: none;
+  overflow: hidden;
   transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+body[data-view="settings"][data-theme="dark"] #settings-modal.cv-settings {
+  background: #050506;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: none;
+}
+
+body[data-view="settings"][data-theme="dark"] .cv-sidebar {
+  background: #0A0A0C;
+  border-right-color: rgba(255, 255, 255, 0.08);
+}
+
+body[data-view="settings"][data-theme="dark"] .bento-card,
+body[data-view="settings"][data-theme="dark"] .cv-status-card {
+  background: #0F0F12;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+body[data-view="settings"][data-theme="dark"] .s-input,
+body[data-view="settings"][data-theme="dark"] .s-select,
+body[data-view="settings"][data-theme="dark"] .seg-pills,
+body[data-view="settings"][data-theme="dark"] .hotkey-cap {
+  background: #17171A;
+  border-color: rgba(255, 255, 255, 0.09);
 }
 
 /* Integrated Vocabulary Hub Page inside Settings */

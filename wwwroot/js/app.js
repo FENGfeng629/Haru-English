@@ -887,98 +887,24 @@
   function syncWindowBoundsNow(_mySeq) {
     const workW = state.workArea.width || 1920;
     const workH = state.workArea.height || 1032;
-    const activeScale = getActiveScale();
-    const { width: petW, height: petH } = getPetDimensions(activeScale);
-    const { dockW, dockH } = getDockMetrics(activeScale);
-    const petX = state.petPos.x;
-    const petY = state.petPos.y;
-    const anchor = document.getElementById("pet-anchor");
-    const flipLeft = anchor ? anchor.classList.contains("flip-left") : false;
 
-    // COMPACT MainWindow bounding box around [Haru + Side Dock] ONLY when idle (~330x480 DIP)!
-    // Desktop icons everywhere outside this compact box have ZERO covering window.
-    const dockExtra = Math.round(14 * activeScale);
-    let minX = flipLeft ? petX - dockW - dockExtra : petX;
-    let maxX = flipLeft ? petX + petW : petX + petW + dockW + dockExtra;
-    let minY = Math.min(petY, petY + petH - dockH);
-    let maxY = petY + petH;
-
-    const bubble = document.getElementById("speech-bubble");
-    if (bubble && !bubble.classList.contains("hidden")) {
-      const bm = positionSpeechBubble(activeScale);
-      if (bm) {
-        minX = Math.min(minX, bm.left);
-        maxX = Math.max(maxX, bm.right);
-        minY = Math.min(minY, bm.top - 10);
-        maxY = Math.max(maxY, bm.bottom + 10);
-      }
-    }
-
-    const miniBubble = document.getElementById("mini-idle-bubble");
-    if (miniBubble && !miniBubble.classList.contains("hidden")) {
-      minX = Math.min(minX, petX - 50);
-      maxX = Math.max(maxX, petX + petW + 50);
-      minY = Math.min(minY, petY - 82);
-    }
-
-    if (state.activePanel) {
-      const isBlackboard = state.activePanel === "quiz" && state.blackboard?.active;
-      if (isBlackboard) {
-        const bbW = state.blackboard.width || 760;
-        const bbH = state.blackboard.height || 500;
-        const bbLeft = state.blackboard.boardLeft != null ? state.blackboard.boardLeft : Math.max(16, Math.round((workW - bbW) / 2));
-        const bbTop = state.blackboard.boardTop != null ? state.blackboard.boardTop : Math.max(44, Math.round((workH - bbH) / 2));
-        minX = Math.min(minX, bbLeft - 8);
-        maxX = Math.max(maxX, bbLeft + bbW + 8);
-        minY = Math.min(minY, bbTop - 44);
-        maxY = Math.max(maxY, bbTop + bbH + 8);
-      } else {
-        const pr = computeFloatingPanelRect(activeScale);
-        minX = Math.min(minX, pr.left - 8);
-        maxX = Math.max(maxX, pr.right + 8);
-        minY = Math.min(minY, pr.top - 8);
-        maxY = Math.max(maxY, pr.bottom + 8);
-      }
-    }
-
-    if (state.ctxDeskPos) {
-      const menu = document.getElementById("pet-context-menu");
-      if (menu && !menu.classList.contains("hidden")) {
-        const mw = menu.offsetWidth || 256;
-        const mh = menu.offsetHeight || 348;
-        const c = clampPopupToWorkArea(state.ctxDeskPos.x, state.ctxDeskPos.y, mw, mh, POPUP_SAFE_MARGIN);
-        state.ctxDeskPos = { x: c.left, y: c.top };
-        minX = Math.min(minX, c.left - 10);
-        maxX = Math.max(maxX, c.right + 10);
-        minY = Math.min(minY, c.top - 10);
-        maxY = Math.max(maxY, c.bottom + 10);
-      }
-    }
-
-    const pad = 12;
-    const x = Math.max(0, Math.floor(minX - pad));
-    const y = Math.max(0, Math.floor(minY - pad));
-    const right = Math.min(workW, Math.ceil(maxX + pad));
-    const bottom = Math.min(workH, Math.ceil(maxY + pad));
-    const w = Math.max(220, right - x);
-    const h = Math.max(220, bottom - y);
-    const clampedX = Math.max(0, Math.min(workW - w, x));
-    const clampedY = Math.max(0, Math.min(workH - h, y));
-
-    const sent = state.hostWinBounds;
-    const changed =
-      Math.abs(sent.x - clampedX) >= 2 ||
-      Math.abs(sent.y - clampedY) >= 2 ||
-      Math.abs(sent.w - w) >= 2 ||
-      Math.abs(sent.h - h) >= 2;
-
-    state.winBounds = { x: clampedX, y: clampedY, w, h };
+    // MainWindow stays permanently fixed at the full monitor WorkArea (0, 0, workW, workH).
+    // All empty pixels are 100% click-through via WS_EX_TRANSPARENT, so opening/switching/closing
+    // bubbles, floating panels, or Blackboard NEVER resizes the WebView2 HWND (zero flicker!).
+    state.winBounds = { x: 0, y: 0, w: workW, h: workH };
     clearTimeout(stageSafetyTimer);
     applyLocalLayout();
 
+    const sent = state.hostWinBounds;
+    const changed =
+      Math.abs(sent.x) >= 2 ||
+      Math.abs(sent.y) >= 2 ||
+      Math.abs(sent.w - workW) >= 2 ||
+      Math.abs(sent.h - workH) >= 2;
+
     if (changed) {
-      state.hostWinBounds = { x: clampedX, y: clampedY, w, h };
-      HostBridge.setWindowBounds(clampedX, clampedY, w, h, 0);
+      state.hostWinBounds = { x: 0, y: 0, w: workW, h: workH };
+      HostBridge.setWindowBounds(0, 0, workW, workH, 0);
     }
     HostBridge.reportHitRects();
   }
@@ -1087,7 +1013,8 @@
       hideContextMenu();
       pointerDown = true;
       dragDidMove = false;
-      keepWindowFixed = !!(state.activeModal || (state.activePanel === "quiz" && state.blackboard?.active));
+      // MainWindow stays fixed at full WorkArea; always move #pet-anchor directly in CSS at 100Hz!
+      keepWindowFixed = true;
       origX = state.petPos.x;
       origY = state.petPos.y;
       dragWithBlackboard = !!(state.activePanel === "quiz" && state.blackboard?.active);
@@ -1350,13 +1277,21 @@
     }
 
     state.lastSpokenText = en || "";
-    bubble.classList.remove("hidden");
+    bubbleAnimSeq++;
+    const wasHidden = bubble.classList.contains("hidden") || bubble.classList.contains("bubble-closing");
+    bubble.classList.remove("bubble-closing", "fading", "hidden");
     positionSpeechBubble();
-    syncWindowBounds();
-    requestAnimationFrame(() => {
-      positionSpeechBubble();
-      syncWindowBounds();
-    });
+    if (wasHidden) {
+      bubble.classList.add("bubble-entering");
+      void bubble.offsetWidth;
+      requestAnimationFrame(() => {
+        positionSpeechBubble();
+        bubble.classList.remove("bubble-entering");
+        HostBridge.reportHitRects();
+      });
+    } else {
+      HostBridge.reportHitRects();
+    }
 
     if (opts.speak && en) {
       VoiceEngine.speak(en, state.settings.voice);
@@ -1372,18 +1307,25 @@
     }
   }
 
+  let bubbleAnimSeq = 0;
+
   function hideBubble(stopAudio = false) {
     clearBubbleCountdown();
     clearTimeout(state.bubbleTimer);
-    const bubble = document.getElementById("speech-bubble");
-    if (bubble) {
-      bubble.classList.remove("fading");
-      bubble.classList.add("hidden");
-    }
     if (stopAudio) {
       VoiceEngine.stopSpeaking();
     }
-    syncWindowBounds(true);
+    const bubble = document.getElementById("speech-bubble");
+    if (!bubble || bubble.classList.contains("hidden")) return;
+    const mySeq = ++bubbleAnimSeq;
+    bubble.classList.remove("fading", "bubble-entering");
+    bubble.classList.add("bubble-closing");
+    setTimeout(() => {
+      if (mySeq !== bubbleAnimSeq) return;
+      bubble.classList.add("hidden");
+      bubble.classList.remove("bubble-closing");
+      HostBridge.reportHitRects();
+    }, 150);
   }
 
   const speechBubbleEl = document.getElementById("speech-bubble");
@@ -1500,6 +1442,21 @@
     });
   }
 
+  let panelAnimSeq = 0;
+
+  function triggerSmoothGlide(durationMs = 240) {
+    const anchor = document.getElementById("pet-anchor");
+    const quizPanel = document.getElementById("quiz-panel");
+    anchor?.classList.add("bb-glide-anim");
+    quizPanel?.classList.add("bb-glide-anim");
+    clearTimeout(window._bbGlideTimer);
+    window._bbGlideTimer = setTimeout(() => {
+      anchor?.classList.remove("bb-glide-anim");
+      quizPanel?.classList.remove("bb-glide-anim");
+      HostBridge.reportHitRects();
+    }, durationMs + 30);
+  }
+
   function toggleFloatingPanel(name, forceOpen = false) {
     if (!state.activeModal && state.activePanel === name) {
       // Idempotent: clicking the currently active option never closes or resets it
@@ -1508,9 +1465,20 @@
     if (state.activeModal) {
       closeModals(true);
     }
+    panelAnimSeq++;
     closeFloatingPanels(true);
     state.activePanel = name;
-    document.getElementById(`${name}-panel`)?.classList.remove("hidden");
+    const targetPanel = document.getElementById(`${name}-panel`);
+    if (targetPanel) {
+      targetPanel.classList.remove("panel-closing", "hidden");
+      applyLocalLayout();
+      targetPanel.classList.add("panel-entering");
+      void targetPanel.offsetWidth;
+      requestAnimationFrame(() => {
+        targetPanel.classList.remove("panel-entering");
+        HostBridge.reportHitRects();
+      });
+    }
     syncDockActiveButtons();
     document.getElementById("side-dock").classList.add("active-dock");
     if (name === "chat" && state.chatMode !== "talk") {
@@ -1528,29 +1496,57 @@
     if (VoiceEngine.isListening()) {
       VoiceEngine.stopListening();
     }
-    ["chat", "actions", "quiz"].forEach((id) => {
-      const panel = document.getElementById(`${id}-panel`);
-      if (!panel) return;
-      panel.classList.add("hidden");
+
+    const panelsToClose = ["chat", "actions", "quiz"]
+      .map((id) => document.getElementById(`${id}-panel`))
+      .filter((el) => el && !el.classList.contains("hidden"));
+
+    if (skipSync) {
+      panelsToClose.forEach((panel) => {
+        panel.classList.remove("panel-entering", "panel-closing");
+        panel.classList.add("hidden");
+      });
+      state.activePanel = null;
+      return;
+    }
+
+    const mySeq = ++panelAnimSeq;
+    const wasBlackboard = !!state.blackboard?.active;
+    if (wasBlackboard) {
+      triggerSmoothGlide(220);
+    }
+    panelsToClose.forEach((panel) => {
+      panel.classList.remove("panel-entering");
+      panel.classList.add("panel-closing");
     });
-    // Reset scroll positions on hide so next open never flashes stale scroll state
-    const qBody = document.getElementById("quiz-body");
-    if (qBody) qBody.scrollTop = 0;
-    const scanStage = document.getElementById("ui-scan-stage");
-    if (scanStage) scanStage.scrollTop = 0;
-    const actGrid = document.getElementById("actions-grid");
-    if (actGrid) actGrid.scrollTop = 0;
-    if (!skipSync && state.blackboard?.active) {
-      exitBlackboardMode(true);
-    }
-    if (!skipSync) {
-      state.quiz = null;
-    }
+
+    state.quiz = null;
     state.activePanel = null;
-    if (!skipSync) {
-      syncDockActiveButtons();
-      document.getElementById("side-dock").classList.remove("active-dock");
-      syncWindowBounds(true);
+    syncDockActiveButtons();
+    document.getElementById("side-dock").classList.remove("active-dock");
+
+    const finalizeClose = () => {
+      if (mySeq !== panelAnimSeq) return;
+      panelsToClose.forEach((panel) => {
+        panel.classList.add("hidden");
+        panel.classList.remove("panel-closing");
+      });
+      const qBody = document.getElementById("quiz-body");
+      if (qBody) qBody.scrollTop = 0;
+      const scanStage = document.getElementById("ui-scan-stage");
+      if (scanStage) scanStage.scrollTop = 0;
+      const actGrid = document.getElementById("actions-grid");
+      if (actGrid) actGrid.scrollTop = 0;
+      if (wasBlackboard && state.blackboard?.active) {
+        exitBlackboardMode(true);
+      }
+      HostBridge.reportHitRects();
+    };
+
+    if (panelsToClose.length > 0) {
+      setTimeout(finalizeClose, 150);
+    } else {
+      finalizeClose();
     }
   }
 
@@ -3135,6 +3131,7 @@
     if (!state.blackboard.expanded && state.blackboard.savedPetScale == null) {
       state.blackboard.savedPetScale = state.settings?.petScale || 1.0;
     }
+    triggerSmoothGlide(240);
     state.blackboard.expanded = !state.blackboard.expanded;
     applyBlackboardGeometry(true);
     renderBlackboardClassroom(false, false);
@@ -3171,10 +3168,20 @@
     updateBlackboardToggleButton();
     renderBlackboardClassroom(false, false);
 
+    panelAnimSeq++;
+    triggerSmoothGlide(240);
     if (state.activePanel !== "quiz") {
       closeFloatingPanels(true);
       state.activePanel = "quiz";
-      panel?.classList.remove("hidden");
+      if (panel) {
+        panel.classList.remove("panel-closing", "hidden");
+        panel.classList.add("panel-entering");
+        void panel.offsetWidth;
+        requestAnimationFrame(() => {
+          panel.classList.remove("panel-entering");
+          HostBridge.reportHitRects();
+        });
+      }
       syncDockActiveButtons();
       document.getElementById("side-dock")?.classList.add("active-dock");
     }
@@ -3193,6 +3200,7 @@
     state.blackboard.quiz = null;
     state.blackboard.pageIndex = 0;
 
+    triggerSmoothGlide(240);
     document.getElementById("quiz-panel")?.classList.add("blackboard-mode");
     updateBlackboardToggleButton();
     applyBlackboardGeometry(false);
@@ -3204,6 +3212,7 @@
   function exitBlackboardMode(skipRerender = false) {
     if (!state.blackboard.active) return;
     stopBlackboardLecture();
+    triggerSmoothGlide(220);
     const wasExpanded = !!state.blackboard.expanded;
     const restoreScale = state.blackboard.savedPetScale || state.settings?.petScale || 1.0;
     state.blackboard.active = false;

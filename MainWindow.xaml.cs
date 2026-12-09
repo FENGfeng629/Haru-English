@@ -208,32 +208,17 @@ public partial class MainWindow : Window
         _tts = new TtsService(_storage.DataDir);
         InitializeComponent();
 
-        // Size MainWindow COMPACTLY around Haru + Side Dock ONLY (~330x480 DIP when idle)
-        // NEVER cover the whole desktop so 92%+ of desktop icons & apps are natively clickable!
+        // Keep MainWindow permanently fixed to the monitor's full WorkArea so opening/switching/closing
+        // bubbles, floating panels, or Blackboard NEVER resizes/reallocates the WebView2 HWND (0 flicker!).
+        // All pixels outside hitRects are 100% click-through via WS_EX_TRANSPARENT.
         _workArea = SystemParameters.WorkArea;
         var settings = _storage.LoadSettings();
         Topmost = settings.AlwaysOnTop;
 
-        double scale = Math.Clamp(settings.PetScale, 0.45, 1.65);
-        double petW = Math.Round(260 * scale);
-        double petH = Math.Round(460 * scale);
-        double petX = settings.PetX;
-        double petY = settings.PetY;
-        if (petX < 0 || petY < 0 || petX > _workArea.Width - 80 || petY > _workArea.Height - 80)
-        {
-            petX = Math.Max(16, _workArea.Width - petW - 76);
-            petY = Math.Max(20, _workArea.Height - petH - 18);
-        }
-        bool dockLeft = (_workArea.Width - (petX + petW)) < 74;
-        double minX = Math.Max(0, (dockLeft ? petX - 70 : petX) - 14);
-        double maxX = Math.Min(_workArea.Width, (dockLeft ? petX + petW : petX + petW + 70) + 14);
-        double minY = Math.Max(0, Math.Min(petY, petY + petH - 345) - 14);
-        double maxY = Math.Min(_workArea.Height, petY + petH + 14);
-
-        Left = _workArea.Left + minX;
-        Top = _workArea.Top + minY;
-        Width = Math.Max(240, maxX - minX);
-        Height = Math.Max(240, maxY - minY);
+        Left = _workArea.Left;
+        Top = _workArea.Top;
+        Width = _workArea.Width;
+        Height = _workArea.Height;
 
         if (!settings.HasCompletedOnboarding)
         {
@@ -799,53 +784,34 @@ public partial class MainWindow : Window
         if (_isDraggingPet) return;
         _workArea = GetCurrentMonitorWorkArea();
 
-        double targetW = Math.Clamp(Math.Round(w), 180, _workArea.Width);
-        double targetH = Math.Clamp(Math.Round(h), 180, _workArea.Height);
-        double targetRelX = Math.Clamp(Math.Round(relX), 0, Math.Max(0, _workArea.Width - targetW));
-        double targetRelY = Math.Clamp(Math.Round(relY), 0, Math.Max(0, _workArea.Height - targetH));
+        double targetLeft = _workArea.Left;
+        double targetTop = _workArea.Top;
+        double targetW = Math.Max(320, Math.Round(_workArea.Width));
+        double targetH = Math.Max(320, Math.Round(_workArea.Height));
 
-        double targetLeft = _workArea.Left + targetRelX;
-        double targetTop = _workArea.Top + targetRelY;
+        bool changed =
+            Math.Abs(Left - targetLeft) >= 2 ||
+            Math.Abs(Top - targetTop) >= 2 ||
+            Math.Abs(Width - targetW) >= 2 ||
+            Math.Abs(Height - targetH) >= 2;
 
-        bool originMoved = Math.Abs(Left - targetLeft) >= 2 || Math.Abs(Top - targetTop) >= 2;
-        bool sizeChanged = Math.Abs(Width - targetW) >= 2 || Math.Abs(Height - targetH) >= 2;
-
-        // Zero-blink & zero-ghost transition:
-        // 1. Capture live screen pixels of [Haru + Side Dock] into a click-through topmost freeze overlay
-        //    so Haru and the Side Dock stay 100% motionless without blinking!
-        // 2. Hide MainWindow (Opacity = 0) behind the freeze overlay, move/resize HWND invisibly (zero top-left ghost!),
-        //    let Chromium paint the final layout, reveal MainWindow (Opacity = 1), then hide the freeze overlay!
-        bool maskTransition = token > 0 && originMoved && (sizeChanged || targetLeft < Left - 4 || targetTop < Top - 4);
-        if (maskTransition)
+        if (changed)
         {
-            bool froze = _petVisible && freezeRect.HasValue && TryShowFreezeOverlay(freezeRect.Value);
-            if (froze)
-            {
-                _boundsRevealToken = token;
-                _pendingBounds = (targetLeft, targetTop, targetW, targetH, token);
-                BeginAnimation(OpacityProperty, null);
-                _maskStage = BoundsMaskStage.WaitingOverlayPaint;
-                _pendingBoundsTicks = 1;
-                StartRevealFallbackTimer();
-                HookMaskCompositionTick();
-                return;
-            }
-            // Never blank Opacity = 0 without a freeze overlay — apply bounds directly so clicking Haru never flashes invisible!
             ApplyWindowBoundsDirect(targetLeft, targetTop, targetW, targetH);
-            if (!_isOnboardingActive && Opacity < 1)
-            {
-                BeginAnimation(OpacityProperty, null);
-                Opacity = 1;
-            }
+        }
+        else
+        {
+            UpdateClickThroughFromCursor();
+        }
+
+        if (token > 0)
+        {
             PostToWeb(new JsonObject
             {
                 ["type"] = "windowBoundsApplied",
                 ["token"] = token
             });
-            return;
         }
-
-        ApplyWindowBoundsDirect(targetLeft, targetTop, targetW, targetH);
     }
 
     private void HookMaskCompositionTick()
@@ -1320,7 +1286,8 @@ public partial class MainWindow : Window
                 {
                     RevealWindowNow(immediate: true);
                     _isDraggingPet = true;
-                    _dragKeepWindowFixed = keepFixed;
+                    // MainWindow stays fixed at full WorkArea; JS moves #pet-anchor directly at 100Hz (0 HWND resize/flicker!)
+                    _dragKeepWindowFixed = true;
                     _dragMoved = false;
                     _lastDragCursor = default;
                     GetCursorPos(out _dragStartCursor);

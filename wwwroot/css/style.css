@@ -9511,3 +9511,62 @@ body[data-border="amber"] {
   font-weight: 700;
   color: #FDA4AF;
 }
+
+/* ==================== SILKY 60FPS PURE-GPU PANEL, BUBBLE & BLACKBOARD TRANSITIONS ==================== */
+.floating-panel {
+  transition:
+    opacity 0.17s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.19s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.floating-panel.panel-entering {
+  opacity: 0 !important;
+  transform: translate3d(0, 8px, 0) scale(0.97) !important;
+  pointer-events: none !important;
+}
+
+.floating-panel.panel-closing {
+  opacity: 0 !important;
+  transform: translate3d(0, 6px, 0) scale(0.97) !important;
+  pointer-events: none !important;
+  transition:
+    opacity 0.14s ease-out,
+    transform 0.14s ease-out;
+}
+
+#speech-bubble {
+  transition:
+    opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.20s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+#speech-bubble.bubble-entering {
+  opacity: 0 !important;
+  transform: translate3d(0, 8px, 0) scale(0.96) !important;
+  pointer-events: none !important;
+}
+
+#speech-bubble.bubble-closing {
+  opacity: 0 !important;
+  transform: translate3d(0, 6px, 0) scale(0.96) !important;
+  pointer-events: none !important;
+  transition:
+    opacity 0.14s ease-out,
+    transform 0.14s ease-out;
+}
+
+#pet-anchor.bb-glide-anim {
+  transition: transform 0.23s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#quiz-panel.bb-glide-anim {
+  transition:
+    left 0.23s cubic-bezier(0.22, 1, 0.36, 1),
+    top 0.23s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.23s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.23s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.20s cubic-bezier(0.22, 1, 0.36, 1);
+}

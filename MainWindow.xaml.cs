@@ -201,10 +201,6 @@ public partial class MainWindow : Window
 
     private Forms.NotifyIcon? _trayIcon;
     private Icon? _generatedIcon;
-    private readonly Dictionary<double, Forms.ToolStripMenuItem> _sizeMenuItems = new();
-    private readonly Dictionary<string, Forms.ToolStripMenuItem> _activityMenuItems = new();
-    private readonly Dictionary<string, Forms.ToolStripMenuItem> _levelMenuItems = new();
-    private Forms.ToolStripMenuItem? _toggleShowMenuItem;
 
     public MainWindow()
     {
@@ -212,7 +208,8 @@ public partial class MainWindow : Window
         _tts = new TtsService(_storage.DataDir);
         InitializeComponent();
 
-        // Size window tightly around Haru + Side Dock ONLY (never cover the whole desktop!)
+        // Size MainWindow COMPACTLY around Haru + Side Dock ONLY (~330x480 DIP when idle)
+        // NEVER cover the whole desktop so 92%+ of desktop icons & apps are natively clickable!
         _workArea = SystemParameters.WorkArea;
         var settings = _storage.LoadSettings();
         Topmost = settings.AlwaysOnTop;
@@ -250,7 +247,7 @@ public partial class MainWindow : Window
 
         _cursorTimer = new DispatcherTimer(DispatcherPriority.Input)
         {
-            Interval = TimeSpan.FromMilliseconds(16)
+            Interval = TimeSpan.FromMilliseconds(32)
         };
         _cursorTimer.Tick += OnCursorTimerTick;
     }
@@ -569,6 +566,20 @@ public partial class MainWindow : Window
             {
                 _ = Dispatcher.BeginInvoke(() => OpenOnboardingWindow());
             }
+            else
+            {
+                // Background silent prewarm of SettingsWindow 1s after startup (offscreen -32000, ShowActivated=false,
+                // SettingsWebView stays Visible so Chromium genuinely renders in background -> <50ms instant open!)
+                _ = Task.Delay(1000).ContinueWith(_ =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (_webViewEnv == null || _settingsWindow != null) return;
+                        _settingsWindow = new SettingsWindow(this, _webViewEnv);
+                        _settingsWindow.PrewarmSilent();
+                    });
+                });
+            }
         }
         catch (Exception ex)
         {
@@ -640,7 +651,7 @@ public partial class MainWindow : Window
                 }
                 else
                 {
-                    _workArea = SystemParameters.WorkArea;
+                    _workArea = GetCurrentMonitorWorkArea();
                     double curW = ActualWidth > 0 ? ActualWidth : Width;
                     double curH = ActualHeight > 0 ? ActualHeight : Height;
 
@@ -765,10 +776,28 @@ public partial class MainWindow : Window
         });
     }
 
+    private Rect GetCurrentMonitorWorkArea()
+    {
+        try
+        {
+            if (_hwnd != IntPtr.Zero)
+            {
+                var scr = Forms.Screen.FromHandle(_hwnd);
+                var waPx = scr.WorkingArea;
+                var dpi = VisualTreeHelper.GetDpi(this);
+                double sx = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+                double sy = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+                return new Rect(waPx.Left / sx, waPx.Top / sy, waPx.Width / sx, waPx.Height / sy);
+            }
+        }
+        catch { }
+        return SystemParameters.WorkArea;
+    }
+
     private void ApplyWindowBounds(double relX, double relY, double w, double h, int token = 0, Rect? freezeRect = null)
     {
         if (_isDraggingPet) return;
-        _workArea = SystemParameters.WorkArea;
+        _workArea = GetCurrentMonitorWorkArea();
 
         double targetW = Math.Clamp(Math.Round(w), 180, _workArea.Width);
         double targetH = Math.Clamp(Math.Round(h), 180, _workArea.Height);
@@ -1091,7 +1120,7 @@ public partial class MainWindow : Window
 
     private void SetCursorTimerHighSpeed(bool highSpeed)
     {
-        var target = highSpeed ? TimeSpan.FromMilliseconds(8) : TimeSpan.FromMilliseconds(16);
+        var target = highSpeed ? TimeSpan.FromMilliseconds(10) : TimeSpan.FromMilliseconds(32);
         if (_cursorTimer.Interval != target)
             _cursorTimer.Interval = target;
     }
@@ -1124,7 +1153,8 @@ public partial class MainWindow : Window
 
         WebView.IsHitTestVisible = !clickThrough;
 
-        // Also mirror WS_EX_TRANSPARENT on any internal child HWNDs (e.g. Chrome_WidgetWin_*) created by WebView2
+        // Mirror WS_EX_TRANSPARENT + SWP_FRAMECHANGED on ALL internal WebView2 child HWNDs (Chrome_WidgetWin_*)
+        // ONLY runs on actual state transition (never repeated per frame!)
         EnumChildWindows(_hwnd, (childHwnd, _) =>
         {
             long childEx = GetWindowExStyle(childHwnd);
@@ -1329,7 +1359,16 @@ public partial class MainWindow : Window
                 var id = root["id"]?.ToString() ?? "";
                 var method = root["method"]?.ToString() ?? "";
                 var payload = root["payload"]?.AsObject() ?? new JsonObject();
-                JsonNode? result = await HandleRpcAsync(method, payload, fromSettingsWindow: false);
+                JsonNode? result;
+                try
+                {
+                    result = await HandleRpcAsync(method, payload, fromSettingsWindow: false);
+                }
+                catch (Exception rpcEx)
+                {
+                    Debug.WriteLine($"MainWindow RPC '{method}' error: {rpcEx}");
+                    result = new JsonObject { ["ok"] = false, ["error"] = rpcEx.Message };
+                }
                 PostToWeb(new JsonObject
                 {
                     ["type"] = "rpcResponse",
@@ -1376,6 +1415,8 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             _isOnboardingActive = false;
+            WebView.Visibility = Visibility.Visible;
+            if (!IsVisible) Show();
             SetPetVisibility(true);
             SyncStateToPetWindow();
             PostToWeb(new JsonObject
@@ -1391,6 +1432,8 @@ public partial class MainWindow : Window
         {
             if (!_isOnboardingActive) return;
             _isOnboardingActive = false;
+            WebView.Visibility = Visibility.Visible;
+            if (!IsVisible) Show();
             SetPetVisibility(true);
             SyncStateToPetWindow();
         });
@@ -1405,9 +1448,14 @@ public partial class MainWindow : Window
         });
     }
 
-    public JsonObject BuildSettingsSyncMessage(string type)
+    public string GetUiTheme() => _storage.LoadSettings().UiTheme ?? "light";
+
+    public JsonObject BuildSettingsSyncMessage(string type, bool lightweightPacks = false)
     {
         var settings = _storage.LoadSettings();
+        var packs = lightweightPacks
+            ? _storage.LoadKnowledgePackSummaries(settings.EnabledBooks)
+            : _storage.LoadKnowledgePacksLazy(settings.EnabledBooks);
         return new JsonObject
         {
             ["type"] = type,
@@ -1415,7 +1463,7 @@ public partial class MainWindow : Window
             ["weakWords"] = JsonSerializer.SerializeToNode(_storage.LoadWeakWords(), StorageService.JsonOptions),
             ["stats"] = JsonSerializer.SerializeToNode(_storage.LoadStats(), StorageService.JsonOptions),
             ["vocabProgress"] = JsonSerializer.SerializeToNode(_storage.LoadVocabProgress(), StorageService.JsonOptions),
-            ["knowledgePacks"] = JsonSerializer.SerializeToNode(_storage.LoadKnowledgePacksLazy(settings.EnabledBooks), StorageService.JsonOptions),
+            ["knowledgePacks"] = JsonSerializer.SerializeToNode(packs, StorageService.JsonOptions),
             ["dataDir"] = _storage.DataDir
         };
     }
@@ -1423,7 +1471,7 @@ public partial class MainWindow : Window
     private void SyncStateToSettingsWindow()
     {
         if (_settingsWindow == null || !_settingsWindow.IsReady) return;
-        _settingsWindow.PostToWeb(BuildSettingsSyncMessage("syncFromPet"));
+        _settingsWindow.PostToWeb(BuildSettingsSyncMessage("syncFromPet", lightweightPacks: true));
     }
 
     private void SyncStateToPetWindow()
@@ -1547,12 +1595,14 @@ public partial class MainWindow : Window
                 var weakWords = _storage.LoadWeakWords();
                 var stats = _storage.LoadStats();
                 var vocabProgress = _storage.LoadVocabProgress();
-                var packs = _storage.LoadKnowledgePacksLazy(settings.EnabledBooks);
+                var packs = fromSettingsWindow
+                    ? _storage.LoadKnowledgePackSummaries(settings.EnabledBooks)
+                    : _storage.LoadKnowledgePacksLazy(settings.EnabledBooks);
                 JsonObject? workAreaJson = null;
                 JsonObject? winBoundsJson = null;
                 Dispatcher.Invoke(() =>
                 {
-                    _workArea = SystemParameters.WorkArea;
+                    _workArea = GetCurrentMonitorWorkArea();
                     SyncTrayChecks(settings);
                     workAreaJson = new JsonObject
                     {
@@ -2051,34 +2101,23 @@ public partial class MainWindow : Window
                 {
                     if (action == "enter")
                     {
-                        _blackboardTaskbarActive = true;
+                        // Do NOT toggle ShowInTaskbar on enter/exit (toggling ShowInTaskbar forces a Win32 frame recreate that flashes Haru!)
                         Title = "HaruMate 黑板课堂";
-                        try
-                        {
-                            var icoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "haru.ico");
-                            if (File.Exists(icoPath))
-                            {
-                                Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri(icoPath, UriKind.Absolute));
-                            }
-                        }
-                        catch { }
-                        ShowInTaskbar = true;
-                        SetClickThrough(false, force: true);
                         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-                        Activate();
+                        UpdateClickThroughFromCursor(force: true);
                     }
                     else if (action == "minimize")
                     {
                         _blackboardTaskbarActive = true;
+                        UpdateClickThroughFromCursor(force: true);
                         ShowInTaskbar = true;
-                        SetClickThrough(false, force: true);
                         WindowState = WindowState.Minimized;
                     }
                     else if (action == "exit")
                     {
                         _blackboardTaskbarActive = false;
                         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-                        ShowInTaskbar = false;
+                        if (ShowInTaskbar) ShowInTaskbar = false;
                         Title = "HaruMate";
                         UpdateClickThroughFromCursor(force: true);
                     }
@@ -2152,126 +2191,24 @@ public partial class MainWindow : Window
         });
     }
 
+    private Window? _trayPopup;
+
     private void InitSystemTray()
     {
         _generatedIcon = CreateTrayIcon();
-        var menu = new Forms.ContextMenuStrip();
-
-        menu.Items.Add("💬 英语对话 / 翻译 (Chat & Translate)", null, (_, _) => SendTrayCommand("openChat"));
-        menu.Items.Add("🎭 表情动作词汇 (Actions & Expressions)", null, (_, _) => SendTrayCommand("openActions"));
-        menu.Items.Add("📝 立即单词测试 (Start Word Quiz)", null, (_, _) => SendTrayCommand("startQuiz"));
-        menu.Items.Add("📚 不熟练的英文 (Weak Words)", null, (_, _) => OpenSettingsWindow("words", "weak"));
-        menu.Items.Add("📖 英文知识库管理 (Knowledge Base)", null, (_, _) => OpenSettingsWindow("words", "knowledge"));
-        menu.Items.Add(new Forms.ToolStripSeparator());
-
-        // Pet Size submenu
-        var sizeMenu = new Forms.ToolStripMenuItem("📏 调整桌宠大小 (Pet Size)");
-        var sizes = new (string label, double scale)[]
-        {
-            ("迷你全身 55% (Mini)", 0.55),
-            ("小号全身 75% (Small)", 0.75),
-            ("标准 100% (Medium)", 1.0),
-            ("大号 125% (Large)", 1.25),
-            ("超大 150% (Extra Large)", 1.5)
-        };
-        foreach (var (label, scale) in sizes)
-        {
-            var item = new Forms.ToolStripMenuItem(label);
-            item.Click += (_, _) =>
-            {
-                var s = _storage.LoadSettings();
-                s.PetScale = scale;
-                _storage.SaveSettings(s);
-                SyncTrayChecks(s);
-                SyncStateToSettingsWindow();
-                SendTrayCommand("setScale", JsonValue.Create(scale));
-            };
-            _sizeMenuItems[scale] = item;
-            sizeMenu.DropDownItems.Add(item);
-        }
-        menu.Items.Add(sizeMenu);
-
-        // Activity Level submenu
-        var actMenu = new Forms.ToolStripMenuItem("⚡ 调整活跃度 (Activity Level)");
-        var activities = new (string label, string key)[]
-        {
-            ("静谧 Quiet (很少主动打扰)", "quiet"),
-            ("适中 Normal (推荐)", "normal"),
-            ("活跃 Lively (高频互动测验)", "lively"),
-            ("超活跃 Super Active (密集陪练)", "super")
-        };
-        foreach (var (label, key) in activities)
-        {
-            var item = new Forms.ToolStripMenuItem(label);
-            item.Click += (_, _) =>
-            {
-                var s = _storage.LoadSettings();
-                s.ActivityLevel = key;
-                _storage.SaveSettings(s);
-                SyncTrayChecks(s);
-                SyncStateToSettingsWindow();
-                SendTrayCommand("setActivity", JsonValue.Create(key));
-            };
-            _activityMenuItems[key] = item;
-            actMenu.DropDownItems.Add(item);
-        }
-        menu.Items.Add(actMenu);
-
-        // English Level submenu
-        var levelMenu = new Forms.ToolStripMenuItem("🎓 英语水平 (English Level)");
-        var levels = new (string label, string key)[]
-        {
-            ("A1 入门 (Beginner)", "A1"),
-            ("A2 基础 (Elementary)", "A2"),
-            ("B1 中级 (Intermediate)", "B1"),
-            ("B2 中高级 (Upper-Intermediate)", "B2"),
-            ("C1 高级 (Advanced)", "C1"),
-            ("C2 精通 (Mastery)", "C2")
-        };
-        foreach (var (label, key) in levels)
-        {
-            var item = new Forms.ToolStripMenuItem(label);
-            item.Click += (_, _) =>
-            {
-                var s = _storage.LoadSettings();
-                s.EnglishLevel = key;
-                _storage.SaveSettings(s);
-                SyncTrayChecks(s);
-                SyncStateToSettingsWindow();
-                SendTrayCommand("setLevel", JsonValue.Create(key));
-            };
-            _levelMenuItems[key] = item;
-            levelMenu.DropDownItems.Add(item);
-        }
-        menu.Items.Add(levelMenu);
-
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("⚙️ 设置：外观 / 词库 / API / 音色 (Settings)", null, (_, _) => OpenSettingsWindow("overview", null));
-        menu.Items.Add("☁️ 立即云端同步 (Sync Cloud Now)", null, (_, _) => SendTrayCommand("syncCloud"));
-        menu.Items.Add("📂 打开本地数据与知识库文件夹", null, (_, _) =>
-        {
-            Process.Start(new ProcessStartInfo { FileName = _storage.DataDir, UseShellExecute = true });
-        });
-        menu.Items.Add(new Forms.ToolStripSeparator());
-
-        _toggleShowMenuItem = new Forms.ToolStripMenuItem("👁️ 隐藏桌宠 (Hide Pet)");
-        _toggleShowMenuItem.Click += (_, _) => TogglePetVisibility();
-        menu.Items.Add(_toggleShowMenuItem);
-
-        menu.Items.Add("📍 重置桌宠位置 (Reset Position)", null, (_, _) => SendTrayCommand("resetPosition"));
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("❌ 退出 Haru (Quit)", null, (_, _) =>
-        {
-            CleanupTray();
-            System.Windows.Application.Current.Shutdown();
-        });
-
         _trayIcon = new Forms.NotifyIcon
         {
             Icon = _generatedIcon,
-            Text = "HaruMate",
-            Visible = true,
-            ContextMenuStrip = menu
+            Text = "HaruMate · 桌面英语伙伴",
+            Visible = true
+        };
+
+        _trayIcon.MouseUp += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Right)
+            {
+                Dispatcher.BeginInvoke(ShowTrayCardMenu);
+            }
         };
 
         _trayIcon.DoubleClick += (_, _) =>
@@ -2280,22 +2217,183 @@ public partial class MainWindow : Window
             SetPetVisibility(true);
             if (!wasHidden)
             {
-                SendTrayCommand("openChat");
+                SendTrayCommand("openBlackboard");
+            }
+        };
+    }
+
+    private void ShowTrayCardMenu()
+    {
+        try
+        {
+            _trayPopup?.Close();
+        }
+        catch { }
+
+        var settings = _storage.LoadSettings();
+        bool isDark = string.Equals(settings.UiTheme, "dark", StringComparison.OrdinalIgnoreCase);
+        var bgBrush = new SolidColorBrush(isDark ? System.Windows.Media.Color.FromRgb(22, 26, 36) : System.Windows.Media.Color.FromRgb(255, 255, 255));
+        var borderBrush = new SolidColorBrush(isDark ? System.Windows.Media.Color.FromRgb(51, 59, 78) : System.Windows.Media.Color.FromRgb(226, 232, 240));
+        var textBrush = new SolidColorBrush(isDark ? System.Windows.Media.Color.FromRgb(241, 245, 249) : System.Windows.Media.Color.FromRgb(30, 41, 59));
+        var subBrush = new SolidColorBrush(isDark ? System.Windows.Media.Color.FromRgb(148, 163, 184) : System.Windows.Media.Color.FromRgb(100, 116, 139));
+        var hoverBrush = new SolidColorBrush(isDark ? System.Windows.Media.Color.FromArgb(42, 245, 158, 11) : System.Windows.Media.Color.FromArgb(30, 245, 158, 11));
+        var accentBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(245, 158, 11));
+        var dangerBrush = new SolidColorBrush(isDark ? System.Windows.Media.Color.FromRgb(248, 113, 113) : System.Windows.Media.Color.FromRgb(220, 38, 38));
+
+        var stack = new System.Windows.Controls.StackPanel { Margin = new Thickness(6) };
+
+        // Header badge
+        var header = new System.Windows.Controls.DockPanel { Margin = new Thickness(10, 6, 10, 6) };
+        var dot = new System.Windows.Shapes.Ellipse
+        {
+            Width = 8,
+            Height = 8,
+            Fill = accentBrush,
+            Margin = new Thickness(0, 0, 7, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var titleTxt = new System.Windows.Controls.TextBlock
+        {
+            Text = "HaruMate",
+            FontSize = 12,
+            FontWeight = FontWeights.Bold,
+            Foreground = subBrush,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        header.Children.Add(dot);
+        header.Children.Add(titleTxt);
+        stack.Children.Add(header);
+
+        var sepTop = new System.Windows.Controls.Border
+        {
+            Height = 1,
+            Background = borderBrush,
+            Margin = new Thickness(8, 0, 8, 5)
+        };
+        stack.Children.Add(sepTop);
+
+        Window? popup = null;
+        void AddMenuItem(string icon, string label, Action onClick, bool isDanger = false)
+        {
+            var btn = new System.Windows.Controls.Border
+            {
+                Background = System.Windows.Media.Brushes.Transparent,
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(10, 8, 10, 8),
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            var row = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+            row.Children.Add(new System.Windows.Controls.TextBlock
+            {
+                Text = icon,
+                FontSize = 13,
+                Width = 22,
+                Foreground = isDanger ? dangerBrush : accentBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            row.Children.Add(new System.Windows.Controls.TextBlock
+            {
+                Text = label,
+                FontSize = 13,
+                FontWeight = FontWeights.Medium,
+                Foreground = isDanger ? dangerBrush : textBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            btn.Child = row;
+            btn.MouseEnter += (_, _) => btn.Background = hoverBrush;
+            btn.MouseLeave += (_, _) => btn.Background = System.Windows.Media.Brushes.Transparent;
+            btn.MouseLeftButtonUp += (_, _) =>
+            {
+                try { popup?.Close(); } catch { }
+                onClick();
+            };
+            stack.Children.Add(btn);
+        }
+
+        AddMenuItem("✨", _petVisible ? "显示 / 召唤 Haru" : "显示 / 召唤 Haru（已隐藏）", () => SetPetVisibility(true));
+        AddMenuItem("📋", "展开小黑板", () => SendTrayCommand("openBlackboard"));
+        AddMenuItem("⚡", "立即抽查单词", () => SendTrayCommand("startQuiz"));
+        AddMenuItem("⚙", "打开偏好设置", () => OpenSettingsWindow("overview", null));
+        stack.Children.Add(new System.Windows.Controls.Border
+        {
+            Height = 1,
+            Background = borderBrush,
+            Margin = new Thickness(8, 5, 8, 5)
+        });
+        AddMenuItem("⏻", "退出 HaruMate", () =>
+        {
+            CleanupTray();
+            System.Windows.Application.Current.Shutdown();
+        }, isDanger: true);
+
+        var card = new System.Windows.Controls.Border
+        {
+            Background = bgBrush,
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            Margin = new Thickness(10),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                BlurRadius = 18,
+                ShadowDepth = 4,
+                Opacity = isDark ? 0.52 : 0.22,
+                Color = Colors.Black
+            },
+            Child = stack
+        };
+
+        popup = new Window
+        {
+            WindowStyle = WindowStyle.None,
+            AllowsTransparency = true,
+            Background = System.Windows.Media.Brushes.Transparent,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            Topmost = true,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            MinWidth = 216,
+            Content = card
+        };
+
+        popup.Deactivated += (_, _) =>
+        {
+            try { popup.Close(); } catch { }
+        };
+        popup.KeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Escape)
+            {
+                try { popup.Close(); } catch { }
             }
         };
 
-        SyncTrayChecks(_storage.LoadSettings());
+        _trayPopup = popup;
+        popup.Loaded += (_, _) =>
+        {
+            var wa = SystemParameters.WorkArea;
+            double pw = popup.ActualWidth > 0 ? popup.ActualWidth : 216;
+            double ph = popup.ActualHeight > 0 ? popup.ActualHeight : 230;
+            if (GetCursorPos(out var pt))
+            {
+                var dpi = VisualTreeHelper.GetDpi(popup);
+                double cx = pt.X / (dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0);
+                double cy = pt.Y / (dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0);
+                popup.Left = Math.Clamp(cx - pw + 18, wa.Left + 8, Math.Max(wa.Left + 8, wa.Right - pw - 8));
+                popup.Top = Math.Clamp(cy - ph + 6, wa.Top + 8, Math.Max(wa.Top + 8, wa.Bottom - ph - 8));
+            }
+            else
+            {
+                popup.Left = Math.Max(wa.Left + 8, wa.Right - pw - 12);
+                popup.Top = Math.Max(wa.Top + 8, wa.Bottom - ph - 12);
+            }
+        };
+
+        popup.Show();
+        popup.Activate();
     }
 
-    private void SyncTrayChecks(AppSettings s)
-    {
-        foreach (var (scale, item) in _sizeMenuItems)
-            item.Checked = Math.Abs(s.PetScale - scale) < 0.06;
-        foreach (var (key, item) in _activityMenuItems)
-            item.Checked = string.Equals(s.ActivityLevel, key, StringComparison.OrdinalIgnoreCase);
-        foreach (var (key, item) in _levelMenuItems)
-            item.Checked = string.Equals(s.EnglishLevel, key, StringComparison.OrdinalIgnoreCase);
-    }
+    private void SyncTrayChecks(AppSettings s) { }
 
     private void TogglePetVisibility() => SetPetVisibility(!_petVisible);
 
@@ -2310,9 +2408,10 @@ public partial class MainWindow : Window
 
         if (visible)
         {
-            if (_toggleShowMenuItem != null) _toggleShowMenuItem.Text = "👁️ 隐藏桌宠 (Hide Pet)";
+            // Tray card menu dynamically reflects _petVisible on open
             BeginAnimation(OpacityProperty, null);
             Opacity = 0;
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             Show();
             if (Topmost && _hwnd != IntPtr.Zero)
             {
@@ -2349,7 +2448,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            if (_toggleShowMenuItem != null) _toggleShowMenuItem.Text = "👁️ 显示桌宠 (Show Pet)";
+            // Tray card menu dynamically reflects _petVisible on open
             if (!IsVisible) return;
             var fadeOut = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(160))
             {

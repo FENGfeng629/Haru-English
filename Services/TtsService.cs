@@ -149,7 +149,14 @@ public class TtsService
         //    so rapid clicks on the speaker icon never cancel & restart a cold Edge WebSocket!
         var sharedTask = _inflightPrewarm.GetOrAdd(
             cacheKey,
-            _ => SynthesizeAndCacheCoreAsync(voice, api, cleanText, provider, voiceName, cacheKey, CancellationToken.None));
+            k =>
+            {
+                var task = SynthesizeAndCacheCoreAsync(voice, api, cleanText, provider, voiceName, k, CancellationToken.None);
+                _ = task.ContinueWith(
+                    t => _inflightPrewarm.TryRemove(new KeyValuePair<string, Task<CachedAudio?>>(k, t)),
+                    TaskScheduler.Default);
+                return task;
+            });
 
         try
         {
@@ -164,11 +171,6 @@ public class TtsService
             return new JsonObject { ["ok"] = false, ["cancelled"] = true };
         }
         catch { }
-        finally
-        {
-            if (sharedTask.IsCompleted)
-                _inflightPrewarm.TryRemove(new KeyValuePair<string, Task<CachedAudio?>>(cacheKey, sharedTask));
-        }
 
         // 3. Fallback path if OpenAI failed (try Edge) or return WebSpeech fallback
         if (provider == "openai")
@@ -180,7 +182,14 @@ public class TtsService
 
             var edgeTask = _inflightPrewarm.GetOrAdd(
                 edgeFallbackKey,
-                _ => SynthesizeAndCacheCoreAsync(voice, api, cleanText, "edge", edgeFallbackVoice, edgeFallbackKey, CancellationToken.None));
+                k =>
+                {
+                    var task = SynthesizeAndCacheCoreAsync(voice, api, cleanText, "edge", edgeFallbackVoice, k, CancellationToken.None);
+                    _ = task.ContinueWith(
+                        t => _inflightPrewarm.TryRemove(new KeyValuePair<string, Task<CachedAudio?>>(k, t)),
+                        TaskScheduler.Default);
+                    return task;
+                });
             try
             {
                 var edgeSynthesized = await edgeTask.WaitAsync(ct);
@@ -194,11 +203,6 @@ public class TtsService
                 return new JsonObject { ["ok"] = false, ["cancelled"] = true };
             }
             catch { }
-            finally
-            {
-                if (edgeTask.IsCompleted)
-                    _inflightPrewarm.TryRemove(new KeyValuePair<string, Task<CachedAudio?>>(edgeFallbackKey, edgeTask));
-            }
         }
 
         if (ct.IsCancellationRequested)
@@ -382,7 +386,9 @@ public class TtsService
 
         try
         {
-            var baseUrl = (api.BaseUrl ?? "https://api.openai.com/v1").TrimEnd('/');
+            var baseUrl = string.IsNullOrWhiteSpace(api.BaseUrl)
+                ? "https://api.openai.com/v1"
+                : api.BaseUrl.Trim().TrimEnd('/');
             var voiceName = string.IsNullOrWhiteSpace(voice.OpenAiVoice) ? "nova" : voice.OpenAiVoice;
             var payload = new JsonObject
             {

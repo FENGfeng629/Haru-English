@@ -354,49 +354,55 @@ window.VoiceEngine = (() => {
         resolve();
       };
 
-      try {
-        const ctx = ensureAudioContext();
-        audio = new Audio(`data:${mimeType};base64,${base64}`);
-        currentAudio = audio;
-        currentAudioCancel = finish;
-
-        source = ctx.createMediaElementSource(audio);
-        analyser = ctx.createAnalyser();
-        analyser.fftSize = 256;
-        source.connect(analyser);
-        analyser.connect(ctx.destination);
-
-        const data = new Uint8Array(analyser.frequencyBinCount);
-        const updateLip = () => {
-          if (finished || seq !== speakSeq || currentAudio !== audio || !audio || audio.paused || audio.ended) {
-            if (seq === speakSeq) HaruPet.setLipSync(0);
-            return;
-          }
-          analyser.getByteTimeDomainData(data);
-          let sum = 0;
-          for (let i = 0; i < data.length; i++) {
-            const v = (data[i] - 128) / 128;
-            sum += v * v;
-          }
-          const rms = Math.sqrt(sum / data.length);
-          HaruPet.setLipSync(Math.min(1, rms * 4.5));
-          lipSyncRaf = requestAnimationFrame(updateLip);
-        };
-
-        audio.onplay = () => {
+      (async () => {
+        try {
+          const ctx = await ensureAudioContextAsync();
           if (finished || seq !== speakSeq) {
             finish();
             return;
           }
-          lipSyncRaf = requestAnimationFrame(updateLip);
-        };
-        audio.onended = () => finish();
-        audio.onerror = () => finish();
+          audio = new Audio(`data:${mimeType};base64,${base64}`);
+          currentAudio = audio;
+          currentAudioCancel = finish;
 
-        audio.play().catch(() => finish());
-      } catch {
-        finish();
-      }
+          source = ctx.createMediaElementSource(audio);
+          analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          source.connect(analyser);
+          analyser.connect(ctx.destination);
+
+          const data = new Uint8Array(analyser.frequencyBinCount);
+          const updateLip = () => {
+            if (finished || seq !== speakSeq || currentAudio !== audio || !audio || audio.paused || audio.ended) {
+              if (seq === speakSeq) HaruPet.setLipSync(0);
+              return;
+            }
+            analyser.getByteTimeDomainData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i++) {
+              const v = (data[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / data.length);
+            HaruPet.setLipSync(Math.min(1, rms * 4.5));
+            lipSyncRaf = requestAnimationFrame(updateLip);
+          };
+
+          audio.onplay = () => {
+            if (finished || seq !== speakSeq) {
+              finish();
+              return;
+            }
+            lipSyncRaf = requestAnimationFrame(updateLip);
+          };
+          audio.onended = () => finish();
+          audio.onerror = () => finish();
+
+          audio.play().catch(() => finish());
+        } catch {
+          finish();
+        }
+      })();
     });
   }
 

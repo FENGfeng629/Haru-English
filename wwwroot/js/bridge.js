@@ -18,6 +18,7 @@ window.HostBridge = (() => {
   const syncFromSettingsListeners = [];
   const syncFromPetListeners = [];
   const openSettingsTabListeners = [];
+  const settingsWillHideListeners = [];
   const settingsMaximizedListeners = [];
   const livePetScaleListeners = [];
   const petActionListeners = [];
@@ -61,6 +62,8 @@ window.HostBridge = (() => {
         syncFromPetListeners.forEach((fn) => fn(msg));
       } else if (msg.type === "openSettingsTab") {
         openSettingsTabListeners.forEach((fn) => fn(msg));
+      } else if (msg.type === "settingsWillHide") {
+        settingsWillHideListeners.forEach((fn) => fn());
       } else if (msg.type === "settingsMaximizedState") {
         settingsMaximizedListeners.forEach((fn) => fn(!!msg.maximized));
       } else if (msg.type === "livePetScale") {
@@ -178,14 +181,23 @@ window.HostBridge = (() => {
       if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return;
       const r = el.getBoundingClientRect();
       if (r.width < 4 || r.height < 4) return;
-      // Trim transparent side margins around Haru's canvas so nearby desktop icons stay clickable
+      // Trim transparent side margins around Haru's slender Live2D silhouette into 2 tight zones
+      // (head/shoulders + body/legs) so desktop icons right beside Haru stay 100% clickable!
       if (el.id === "pet-anchor") {
-        const trimX = Math.round(r.width * 0.10);
+        const trimHeadX = Math.round(r.width * 0.25);
+        const trimBodyX = Math.round(r.width * 0.24);
+        const headH = Math.round(r.height * 0.36);
         rects.push({
-          x: Math.round(r.left + trimX),
-          y: Math.round(r.top + 4),
-          w: Math.max(40, Math.round(r.width - trimX * 2)),
-          h: Math.max(40, Math.round(r.height - 6)),
+          x: Math.round(r.left + trimHeadX),
+          y: Math.round(r.top + Math.round(r.height * 0.05)),
+          w: Math.max(44, Math.round(r.width - trimHeadX * 2)),
+          h: Math.max(40, headH),
+        });
+        rects.push({
+          x: Math.round(r.left + trimBodyX),
+          y: Math.round(r.top + Math.round(r.height * 0.36)),
+          w: Math.max(44, Math.round(r.width - trimBodyX * 2)),
+          h: Math.max(50, Math.round(r.height * 0.61)),
         });
       } else {
         rects.push({
@@ -244,6 +256,10 @@ window.HostBridge = (() => {
     post({ type: "petAction", action: String(action || "happy") });
   }
 
+  function settingsViewReady(token = 0) {
+    post({ type: "settingsViewReady", token: Number(token) || 0 });
+  }
+
   function startWeakQuiz() {
     post({ type: "startQuizBook", bookId: "weak" });
   }
@@ -288,6 +304,7 @@ window.HostBridge = (() => {
     completeOnboarding,
     closeSettingsWindow,
     settingsReady,
+    settingsViewReady,
     settingsWinDragStart,
     settingsWinDragEnd,
     settingsWinToggleMax,
@@ -310,6 +327,7 @@ window.HostBridge = (() => {
     onSyncFromSettings(fn) { syncFromSettingsListeners.push(fn); },
     onSyncFromPet(fn) { syncFromPetListeners.push(fn); },
     onOpenSettingsTab(fn) { openSettingsTabListeners.push(fn); },
+    onSettingsWillHide(fn) { settingsWillHideListeners.push(fn); },
     onSettingsMaximizedState(fn) { settingsMaximizedListeners.push(fn); },
     onLivePetScale(fn) { livePetScaleListeners.push(fn); },
     onPetAction(fn) { petActionListeners.push(fn); },

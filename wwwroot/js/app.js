@@ -61,6 +61,16 @@
       view: "split", // split | quiz
       maskZh: false,
       book: "blender",
+      vocabBook: "toefl",
+      vocabUnitIndex: 0,
+      vocabPickerOpen: false,
+      learnFilterBook: "all",
+      reviewSub: "mistakes", // mistakes | calendar
+      reviewFilterBook: "all",
+      reviewSelectedDate: "",
+      reviewCalOpen: false,
+      reviewCalYear: 0,
+      reviewCalMonth: 0,
       section: "",
       pageIndex: 0,
       pageSize: 1,
@@ -71,7 +81,8 @@
       eraserSeq: 0,
       eraserTimers: [],
       quiz: null,
-      savedPetPos: null
+      savedPetPos: null,
+      savedPetScale: null
     },
     currentActionWord: null,
     petPos: { x: 0, y: 0 },
@@ -115,33 +126,65 @@
       window.speechSynthesis.onvoiceschanged = populateWebSpeechVoices;
     }
 
-    document.getElementById("settings-modal")?.classList.remove("hidden");
     populateSettingsForm();
-    renderWeakWordsList();
-    renderKnowledgePacksList();
     renderStatsDashboard();
+
+    HostBridge.onSettingsWillHide(() => {
+      document.getElementById("settings-modal")?.classList.add("hidden");
+      document.getElementById("onboarding-modal")?.classList.add("hidden");
+      try { obState.haruApp?.ticker?.stop(); } catch {}
+    });
+
+    const mergeIncomingPacks = (incoming) => {
+      if (!Array.isArray(incoming)) return;
+      const prevMap = new Map();
+      (state.knowledgePacks || []).forEach((p) => {
+        const id = normalizeBookId(p.id || p.bookId);
+        if (id) prevMap.set(id, p);
+      });
+      state.knowledgePacks = incoming.map((p) => {
+        const id = normalizeBookId(p.id || p.bookId);
+        const prev = prevMap.get(id);
+        const incomingEmpty = p.lazyUnloaded || !Array.isArray(p.entries) || p.entries.length === 0;
+        if (incomingEmpty && prev && !prev.lazyUnloaded && Array.isArray(prev.entries) && prev.entries.length > 0 && p.enabled !== false) {
+          return { ...p, entries: prev.entries, entryCount: prev.entries.length, lazyUnloaded: false };
+        }
+        return p;
+      });
+    };
 
     HostBridge.onOpenSettingsTab((msg) => {
       if (msg?.settings) state.settings = { ...defaultSettings(), ...msg.settings };
       if (msg?.weakWords) state.weakWords = msg.weakWords;
       if (msg?.stats) state.stats = { ...defaultStats(), ...msg.stats };
       if (msg?.vocabProgress) state.vocabProgress = normalizeVocabProgress(msg.vocabProgress);
-      if (msg?.knowledgePacks) state.knowledgePacks = msg.knowledgePacks;
+      if (msg?.knowledgePacks) mergeIncomingPacks(msg.knowledgePacks);
+      applyAppearance(state.settings.uiTheme, state.settings.uiBorderColor);
       updateDailyProgressBadges();
       if (msg?.dataDir) state.dataDir = msg.dataDir;
       if (typeof msg?.maximized === "boolean") {
         applySettingsMaximized(msg.maximized, true);
       }
       populateSettingsForm();
-      renderWeakWordsList();
-      renderKnowledgePacksList();
       renderStatsDashboard();
-      if (msg?.tab === "onboarding") {
+      const targetTab = msg?.tab || "overview";
+      if (targetTab === "onboarding") {
         openOnboardingView();
       } else {
         closeOnboardingView();
-        switchSettingsTab(msg?.tab || "overview", msg?.subTab || null);
+        switchSettingsTab(targetTab, msg?.subTab || null);
+        // Lazy-render heavy Vocab Hub lists ONLY when entering the "words" tab!
+        if (targetTab === "words") {
+          renderWeakWordsList();
+          renderKnowledgePacksList();
+        }
       }
+      const revealToken = Number(msg?.revealToken || 0);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          HostBridge.settingsViewReady(revealToken);
+        });
+      });
     });
 
     HostBridge.onSyncFromPet((msg) => {
@@ -149,7 +192,7 @@
       if (msg?.weakWords) state.weakWords = msg.weakWords;
       if (msg?.stats) state.stats = { ...defaultStats(), ...msg.stats };
       if (msg?.vocabProgress) state.vocabProgress = normalizeVocabProgress(msg.vocabProgress);
-      if (msg?.knowledgePacks) state.knowledgePacks = msg.knowledgePacks;
+      if (msg?.knowledgePacks) mergeIncomingPacks(msg.knowledgePacks);
       applyAppearance(state.settings.uiTheme, state.settings.uiBorderColor);
       updateSidebarStatus();
       renderWeakWordsList();
@@ -203,8 +246,12 @@
     // Initialize Live2D Haru (measures full-body proportions)
     await HaruPet.init(state.settings.modelUrl, state.settings.petScale);
     HaruPet.setStrictMode(state.settings.correctionStyle === "strict");
-    // Re-sync position & tight window bounds with exact measured full-body canvas size
+    // Re-sync position with exact measured full-body canvas size, then reveal #pet-anchor (ZERO (0,0) cold-start flash!)
     setPetPosition(state.petPos.x, state.petPos.y, false);
+    requestAnimationFrame(() => {
+      document.getElementById("pet-anchor")?.classList.add("pet-ready");
+      HostBridge.reportHitRects();
+    });
     HaruPet.onBodyTap((_zone, reaction) => {
       markUserInteraction();
       showBubble(reaction.en, reaction.zh, { badge: "Haru", speak: state.settings.autoSpeak });
@@ -269,6 +316,7 @@
     // Live sync whenever user edits settings / words / packs inside standalone SettingsWindow
     HostBridge.onSyncFromSettings(async (msg) => {
       const prevSettings = state.settings || defaultSettings();
+      const wasBlackboard = !!(state.activePanel === "quiz" && state.blackboard?.active);
       if (msg?.weakWords) state.weakWords = msg.weakWords;
       if (msg?.stats) state.stats = { ...defaultStats(), ...msg.stats };
       if (msg?.vocabProgress) state.vocabProgress = normalizeVocabProgress(msg.vocabProgress);
@@ -281,28 +329,57 @@
         const voiceChanged = JSON.stringify(prevSettings.voice || {}) !== JSON.stringify(next.voice || {});
         const posReset = next.petX < 0 && next.petY < 0;
         const quizPackChanged = (prevSettings.quizPackId || "all") !== (next.quizPackId || "all");
+        const enabledBooksChanged = JSON.stringify(prevSettings.enabledBooks || []) !== JSON.stringify(next.enabledBooks || []);
+        const dailyGoalChanged = (prevSettings.dailyNewWordsGoal || 5) !== (next.dailyNewWordsGoal || 5);
+        const styleChanged = (prevSettings.correctionStyle || "gentle") !== (next.correctionStyle || "gentle");
         state.settings = next;
         HaruPet.setStrictMode(next.correctionStyle === "strict");
+        if (styleChanged) {
+          HaruPet.performAction(next.correctionStyle === "strict" ? "strictWarn" : "wave");
+        }
         applyAppearance(next.uiTheme, next.uiBorderColor);
         applyEnabledBooksVisibility();
         updateChatHeaderBadges();
         syncQuizBookButtons(next.quizPackId);
-        if (quizPackChanged && state.activePanel === "quiz") {
+
+        if (enabledBooksChanged || dailyGoalChanged) {
+          ensureDailyActivePool(false);
+        }
+
+        if (wasBlackboard) {
+          // Strict protection: NEVER fall back to legacy white-card list while Blackboard mode is active!
+          state.blackboard.active = true;
+          document.getElementById("quiz-panel")?.classList.add("blackboard-mode");
+          if (enabledBooksChanged || dailyGoalChanged || quizPackChanged || msg?.knowledgePacks || msg?.weakWords) {
+            renderBlackboardClassroom(false, false);
+          }
+        } else if (quizPackChanged && state.activePanel === "quiz") {
           startWordQuiz(next.quizPackId === "weak", false, next.quizPackId || "all");
         }
-        if (posReset) {
+
+        if (posReset && !wasBlackboard) {
           initPetPosition();
         } else if (scaleChanged) {
-          HaruPet.setScale(next.petScale);
-          setPetPosition(state.petPos.x, state.petPos.y, false, next.petScale, false);
+          if (wasBlackboard && state.blackboard.expanded) {
+            state.blackboard.savedPetScale = next.petScale;
+            applyBlackboardGeometry();
+          } else {
+            HaruPet.setScale(next.petScale);
+            setPetPosition(state.petPos.x, state.petPos.y, false, next.petScale, false);
+          }
         }
         if (modelChanged && next.modelUrl) {
           await HaruPet.loadModel(next.modelUrl);
-          setPetPosition(state.petPos.x, state.petPos.y, false, next.petScale, false);
+          if (wasBlackboard) applyBlackboardGeometry();
+          else setPetPosition(state.petPos.x, state.petPos.y, false, next.petScale, false);
         }
         if (voiceChanged) {
           prewarmBodyReactions(next.voice);
         }
+      } else if (wasBlackboard && (msg?.knowledgePacks || msg?.weakWords || msg?.vocabProgress)) {
+        state.blackboard.active = true;
+        document.getElementById("quiz-panel")?.classList.add("blackboard-mode");
+        renderBlackboardClassroom(false, false);
       }
     });
 
@@ -547,6 +624,10 @@
       const slider = document.getElementById("set-scale");
       if (slider) return Number(slider.value) || state.settings?.petScale || 1.0;
     }
+    if (state.blackboard?.active && state.blackboard?.expanded) {
+      const base = state.blackboard.savedPetScale || state.settings?.petScale || 1.0;
+      return Math.min(1.65, Number((base * 1.28).toFixed(2)));
+    }
     return state.settings?.petScale || 1.0;
   }
 
@@ -686,6 +767,57 @@
     return m;
   }
 
+  // Unified desktop popup boundary-clamping & smart left/right placement helper (Module 1: P0)
+  const POPUP_SAFE_MARGIN = 16;
+
+  function clampPopupToWorkArea(desiredLeft, desiredTop, popupW, popupH, margin = POPUP_SAFE_MARGIN) {
+    const workW = state.workArea.width || window.innerWidth || 1920;
+    const workH = state.workArea.height || window.innerHeight || 1032;
+    const effW = Math.min(popupW, Math.max(120, workW - margin * 2));
+    const effH = Math.min(popupH, Math.max(120, workH - margin * 2));
+    const left = Math.round(Math.max(margin, Math.min(workW - effW - margin, desiredLeft)));
+    const top = Math.round(Math.max(margin, Math.min(workH - effH - margin, desiredTop)));
+    return { left, top, right: left + effW, bottom: top + effH, width: effW, height: effH };
+  }
+
+  function computeFloatingPanelRect(activeScale = null) {
+    const s = activeScale != null ? activeScale : getActiveScale();
+    const { width: petW, height: petH } = getPetDimensions(s);
+    const { dockW } = getDockMetrics(s);
+    const { panelW, panelH } = getPanelMetrics(s);
+    const workW = state.workArea.width || 1920;
+    const petX = state.petPos.x;
+    const petY = state.petPos.y;
+    const anchor = document.getElementById("pet-anchor");
+    const flipLeft = anchor ? anchor.classList.contains("flip-left") : false;
+
+    const panelEl = state.activePanel ? document.getElementById(`${state.activePanel}-panel`) : null;
+    const measuredW = panelEl && !panelEl.classList.contains("hidden") && panelEl.offsetWidth > 80 ? panelEl.offsetWidth : panelW;
+    const measuredH = panelEl && !panelEl.classList.contains("hidden") && panelEl.offsetHeight > 80 ? panelEl.offsetHeight : Math.max(panelH, 428);
+
+    const gap = 12;
+    const leftEdgeX = flipLeft ? (petX - dockW - gap - measuredW) : (petX - gap - measuredW);
+    const rightEdgeX = flipLeft ? (petX + petW + gap) : (petX + petW + dockW + gap);
+
+    const spaceLeft = (flipLeft ? petX - dockW : petX) - gap - POPUP_SAFE_MARGIN;
+    const spaceRight = (workW - (flipLeft ? petX + petW : petX + petW + dockW)) - gap - POPUP_SAFE_MARGIN;
+
+    // Smart auto-flip: if right side cannot fit the popup, ALWAYS open on the left side of Haru
+    let openOnRight = false;
+    if (spaceLeft >= measuredW) {
+      openOnRight = false;
+    } else if (spaceRight >= measuredW) {
+      openOnRight = true;
+    } else {
+      openOnRight = spaceRight > spaceLeft;
+    }
+
+    const desiredLeft = openOnRight ? rightEdgeX : leftEdgeX;
+    const desiredTop = petY + petH - measuredH - 10;
+    const clamped = clampPopupToWorkArea(desiredLeft, desiredTop, measuredW, measuredH, POPUP_SAFE_MARGIN);
+    return { ...clamped, openOnRight };
+  }
+
   function applyLocalLayout() {
     const anchor = document.getElementById("pet-anchor");
     const wb = state.winBounds;
@@ -693,11 +825,41 @@
       anchor.style.transform = `translate3d(${Math.round(state.petPos.x - wb.x)}px, ${Math.round(state.petPos.y - wb.y)}px, 0)`;
     }
     positionSpeechBubble();
+
+    // Apply WorkArea-clamped coordinates to BOTH small floating panels and Blackboard
+    if (state.activePanel) {
+      const isBlackboard = state.activePanel === "quiz" && state.blackboard?.active;
+      const panelEl = document.getElementById(`${state.activePanel}-panel`);
+      if (panelEl && !panelEl.classList.contains("hidden")) {
+        if (isBlackboard) {
+          const bbW = state.blackboard.width || 760;
+          const bbH = state.blackboard.height || 500;
+          const bbLeft = state.blackboard.boardLeft != null ? state.blackboard.boardLeft : Math.max(16, Math.round(((state.workArea.width || 1920) - bbW) / 2));
+          const bbTop = state.blackboard.boardTop != null ? state.blackboard.boardTop : Math.max(44, Math.round(((state.workArea.height || 1032) - bbH) / 2));
+          panelEl.style.left = `${Math.round(bbLeft - state.petPos.x)}px`;
+          panelEl.style.top = `${Math.round(bbTop - state.petPos.y)}px`;
+          panelEl.style.right = "auto";
+          panelEl.style.bottom = "auto";
+        } else {
+          const rect = computeFloatingPanelRect();
+          if (anchor) anchor.classList.toggle("open-right", rect.openOnRight);
+          panelEl.style.left = `${Math.round(rect.left - state.petPos.x)}px`;
+          panelEl.style.top = `${Math.round(rect.top - state.petPos.y)}px`;
+          panelEl.style.right = "auto";
+          panelEl.style.bottom = "auto";
+        }
+      }
+    }
+
     if (state.ctxDeskPos) {
       const menu = document.getElementById("pet-context-menu");
       if (menu && !menu.classList.contains("hidden")) {
-        menu.style.left = `${Math.round(state.ctxDeskPos.x - wb.x)}px`;
-        menu.style.top = `${Math.round(state.ctxDeskPos.y - wb.y)}px`;
+        const mw = menu.offsetWidth || 248;
+        const mh = menu.offsetHeight || 340;
+        const c = clampPopupToWorkArea(state.ctxDeskPos.x, state.ctxDeskPos.y, mw, mh, POPUP_SAFE_MARGIN);
+        state.ctxDeskPos = { x: c.left, y: c.top };
+        menu.style.left = `${Math.round(c.left - wb.x)}px`;
+        menu.style.top = `${Math.round(c.top - wb.y)}px`;
       }
     }
   }
@@ -722,9 +884,9 @@
     syncWindowBoundsNow(mySeq);
   }
 
-  function syncWindowBoundsNow(mySeq) {
-    const workW = state.workArea.width;
-    const workH = state.workArea.height;
+  function syncWindowBoundsNow(_mySeq) {
+    const workW = state.workArea.width || 1920;
+    const workH = state.workArea.height || 1032;
     const activeScale = getActiveScale();
     const { width: petW, height: petH } = getPetDimensions(activeScale);
     const { dockW, dockH } = getDockMetrics(activeScale);
@@ -732,141 +894,93 @@
     const petY = state.petPos.y;
     const anchor = document.getElementById("pet-anchor");
     const flipLeft = anchor ? anchor.classList.contains("flip-left") : false;
-    const openRight = anchor ? anchor.classList.contains("open-right") : false;
 
-    let clampedX = 0;
-    let clampedY = 0;
-    let w = workW;
-    let h = workH;
+    // COMPACT MainWindow bounding box around [Haru + Side Dock] ONLY when idle (~330x480 DIP)!
+    // Desktop icons everywhere outside this compact box have ZERO covering window.
+    const dockExtra = Math.round(14 * activeScale);
+    let minX = flipLeft ? petX - dockW - dockExtra : petX;
+    let maxX = flipLeft ? petX + petW : petX + petW + dockW + dockExtra;
+    let minY = Math.min(petY, petY + petH - dockH);
+    let maxY = petY + petH;
 
-    if (state.activeModal) {
-      // While Settings or Words modal is open, hold a full-workArea stage so dragging Haru anywhere
-      // (left / center / right) or scrubbing sliders NEVER resizes the window or shakes Settings!
-      // The instant the modal closes, MainWindow shrinks right back to the tight [Haru + Dock] box.
-      positionSpeechBubble(activeScale);
-      clampedX = 0;
-      clampedY = 0;
-      w = workW;
-      h = workH;
-    } else {
-      // 1. Base union: Pet + proportionally scaled Side Dock (with 14px breathing gap)
-      const dockExtra = Math.round(20 * activeScale);
-      let minX = flipLeft ? petX - dockW - dockExtra : petX;
-      let maxX = flipLeft ? petX + petW : petX + petW + dockW + dockExtra;
-      let minY = Math.min(petY, petY + petH - dockH);
-      let maxY = petY + petH;
-
-      // 2. Speech Bubble (using screen-clamped coordinates so text & X button never get cut off!)
-      const bubble = document.getElementById("speech-bubble");
-      if (bubble && !bubble.classList.contains("hidden")) {
-        const bm = positionSpeechBubble(activeScale);
-        if (bm) {
-          minX = Math.min(minX, bm.left);
-          maxX = Math.max(maxX, bm.right);
-          minY = Math.min(minY, bm.top - 10);
-          maxY = Math.max(maxY, bm.bottom + 10);
-        }
+    const bubble = document.getElementById("speech-bubble");
+    if (bubble && !bubble.classList.contains("hidden")) {
+      const bm = positionSpeechBubble(activeScale);
+      if (bm) {
+        minX = Math.min(minX, bm.left);
+        maxX = Math.max(maxX, bm.right);
+        minY = Math.min(minY, bm.top - 10);
+        maxY = Math.max(maxY, bm.bottom + 10);
       }
-
-      // 2b. Compact Mini Idle Bubble above Haru's head
-      const miniBubble = document.getElementById("mini-idle-bubble");
-      if (miniBubble && !miniBubble.classList.contains("hidden")) {
-        minX = Math.min(minX, petX - 50);
-        maxX = Math.max(maxX, petX + petW + 50);
-        minY = Math.min(minY, petY - 82);
-      }
-
-      // 3. Floating panel beside pet (coordinated with Haru's height & scale, or Blackboard Classroom size)
-      if (state.activePanel) {
-        const isBlackboard = state.activePanel === "quiz" && state.blackboard?.active;
-        const { panelW: basePanelW, panelH: basePanelH } = getPanelMetrics(activeScale);
-        const panelW = isBlackboard ? (state.blackboard.width + 20) : (basePanelW + 18);
-        const panelH = isBlackboard ? (state.blackboard.height + 24) : (Math.max(basePanelH, 428) + 22);
-        const leftTabPad = isBlackboard ? 90 : 0;
-        const topTabPad = isBlackboard ? 42 : 0;
-        if (openRight) {
-          maxX = Math.max(maxX, petX + petW + dockW + panelW - (isBlackboard ? 12 : -16));
-          if (isBlackboard) minX = Math.min(minX, petX - 10);
-        } else if (flipLeft) {
-          minX = Math.min(minX, petX - dockW - panelW - (isBlackboard ? 8 : 8) - leftTabPad);
-        } else {
-          minX = Math.min(minX, petX + (isBlackboard ? 18 : -18) - panelW - leftTabPad);
-        }
-        minY = Math.min(minY, petY + petH - panelH - 18 - topTabPad);
-      }
-
-      // 4. Right-click context menu
-      if (state.ctxDeskPos) {
-        const menu = document.getElementById("pet-context-menu");
-        if (menu && !menu.classList.contains("hidden")) {
-          minX = Math.min(minX, state.ctxDeskPos.x - 10);
-          maxX = Math.max(maxX, state.ctxDeskPos.x + 225);
-          minY = Math.min(minY, state.ctxDeskPos.y - 10);
-          maxY = Math.max(maxY, state.ctxDeskPos.y + 245);
-        }
-      }
-
-      const pad = 14;
-      const x = Math.max(0, Math.floor(minX - pad));
-      const y = Math.max(0, Math.floor(minY - pad));
-      const right = Math.min(workW, Math.ceil(maxX + pad));
-      const bottom = Math.min(workH, Math.ceil(maxY + pad));
-      w = Math.max(220, right - x);
-      h = Math.max(220, bottom - y);
-      clampedX = Math.max(0, Math.min(workW - w, x));
-      clampedY = Math.max(0, Math.min(workH - h, y));
     }
 
-    // Always compare against state.hostWinBounds (the actual last bounds SENT to WPF), NOT state.winBounds,
-    // so if an earlier rAF was cancelled by a follow-up syncWindowBounds() in the same frame, the host resize is NEVER dropped!
+    const miniBubble = document.getElementById("mini-idle-bubble");
+    if (miniBubble && !miniBubble.classList.contains("hidden")) {
+      minX = Math.min(minX, petX - 50);
+      maxX = Math.max(maxX, petX + petW + 50);
+      minY = Math.min(minY, petY - 82);
+    }
+
+    if (state.activePanel) {
+      const isBlackboard = state.activePanel === "quiz" && state.blackboard?.active;
+      if (isBlackboard) {
+        const bbW = state.blackboard.width || 760;
+        const bbH = state.blackboard.height || 500;
+        const bbLeft = state.blackboard.boardLeft != null ? state.blackboard.boardLeft : Math.max(16, Math.round((workW - bbW) / 2));
+        const bbTop = state.blackboard.boardTop != null ? state.blackboard.boardTop : Math.max(44, Math.round((workH - bbH) / 2));
+        minX = Math.min(minX, bbLeft - 8);
+        maxX = Math.max(maxX, bbLeft + bbW + 8);
+        minY = Math.min(minY, bbTop - 44);
+        maxY = Math.max(maxY, bbTop + bbH + 8);
+      } else {
+        const pr = computeFloatingPanelRect(activeScale);
+        minX = Math.min(minX, pr.left - 8);
+        maxX = Math.max(maxX, pr.right + 8);
+        minY = Math.min(minY, pr.top - 8);
+        maxY = Math.max(maxY, pr.bottom + 8);
+      }
+    }
+
+    if (state.ctxDeskPos) {
+      const menu = document.getElementById("pet-context-menu");
+      if (menu && !menu.classList.contains("hidden")) {
+        const mw = menu.offsetWidth || 256;
+        const mh = menu.offsetHeight || 348;
+        const c = clampPopupToWorkArea(state.ctxDeskPos.x, state.ctxDeskPos.y, mw, mh, POPUP_SAFE_MARGIN);
+        state.ctxDeskPos = { x: c.left, y: c.top };
+        minX = Math.min(minX, c.left - 10);
+        maxX = Math.max(maxX, c.right + 10);
+        minY = Math.min(minY, c.top - 10);
+        maxY = Math.max(maxY, c.bottom + 10);
+      }
+    }
+
+    const pad = 12;
+    const x = Math.max(0, Math.floor(minX - pad));
+    const y = Math.max(0, Math.floor(minY - pad));
+    const right = Math.min(workW, Math.ceil(maxX + pad));
+    const bottom = Math.min(workH, Math.ceil(maxY + pad));
+    const w = Math.max(220, right - x);
+    const h = Math.max(220, bottom - y);
+    const clampedX = Math.max(0, Math.min(workW - w, x));
+    const clampedY = Math.max(0, Math.min(workH - h, y));
+
     const sent = state.hostWinBounds;
-    const originMoved = Math.abs(sent.x - clampedX) >= 2 || Math.abs(sent.y - clampedY) >= 2;
-    const sizeChanged = Math.abs(sent.w - w) >= 2 || Math.abs(sent.h - h) >= 2;
-    const originShiftedUpLeft = clampedX < sent.x - 4 || clampedY < sent.y - 4;
     const changed =
-      Math.abs(sent.x - clampedX) >= 1 ||
-      Math.abs(sent.y - clampedY) >= 1 ||
-      Math.abs(sent.w - w) >= 1 ||
-      Math.abs(sent.h - h) >= 1;
+      Math.abs(sent.x - clampedX) >= 2 ||
+      Math.abs(sent.y - clampedY) >= 2 ||
+      Math.abs(sent.w - w) >= 2 ||
+      Math.abs(sent.h - h) >= 2;
 
     state.winBounds = { x: clampedX, y: clampedY, w, h };
+    clearTimeout(stageSafetyTimer);
+    applyLocalLayout();
 
     if (changed) {
-      const needMask = originMoved && (sizeChanged || originShiftedUpLeft);
-      if (needMask) {
-        // Compute tight desktop rect of [Haru + Side Dock] so C# captures it into the freeze overlay
-        // BEFORE hiding MainWindow => Haru & Side Dock stay 100% motionless with ZERO blink & ZERO top-left ghost!
-        const fPad = 10;
-        const fx = Math.max(0, Math.floor((flipLeft ? petX - dockW : petX) - fPad));
-        const fy = Math.max(0, Math.floor(Math.min(petY, petY + petH - dockH) - fPad));
-        const fRight = Math.min(workW, Math.ceil((flipLeft ? petX + petW : petX + petW + dockW) + fPad));
-        const fBottom = Math.min(workH, Math.ceil(petY + petH + fPad));
-        const freezeRect = {
-          x: fx,
-          y: fy,
-          w: Math.max(60, fRight - fx),
-          h: Math.max(60, fBottom - fy),
-        };
-        const token = ++boundsTokenSeq;
-        clearTimeout(stageSafetyTimer);
-        stageSafetyTimer = setTimeout(() => {
-          applyLocalLayout();
-          HostBridge.revealWindow(token);
-        }, 260);
-        state.hostWinBounds = { x: clampedX, y: clampedY, w, h };
-        HostBridge.setWindowBounds(clampedX, clampedY, w, h, token, freezeRect);
-      } else {
-        clearTimeout(stageSafetyTimer);
-        applyLocalLayout();
-        state.hostWinBounds = { x: clampedX, y: clampedY, w, h };
-        HostBridge.setWindowBounds(clampedX, clampedY, w, h, 0);
-        HostBridge.reportHitRects();
-      }
-    } else {
-      clearTimeout(stageSafetyTimer);
-      applyLocalLayout();
-      HostBridge.reportHitRects();
+      state.hostWinBounds = { x: clampedX, y: clampedY, w, h };
+      HostBridge.setWindowBounds(clampedX, clampedY, w, h, 0);
     }
+    HostBridge.reportHitRects();
   }
 
   function setPetPosition(x, y, persist = false, scaleOverride = null, liveScaling = false, deferShrink = false) {
@@ -965,15 +1079,20 @@
     let dragDidMove = false;
     let keepWindowFixed = false;
     let origX = 0, origY = 0;
+    let origBoardLeft = 0, origBoardTop = 0;
+    let dragWithBlackboard = false;
 
     wrap.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || (e.buttons & 1) !== 1) return;
       hideContextMenu();
       pointerDown = true;
       dragDidMove = false;
-      keepWindowFixed = !!state.activeModal;
+      keepWindowFixed = !!(state.activeModal || (state.activePanel === "quiz" && state.blackboard?.active));
       origX = state.petPos.x;
       origY = state.petPos.y;
+      dragWithBlackboard = !!(state.activePanel === "quiz" && state.blackboard?.active);
+      origBoardLeft = state.blackboard?.boardLeft ?? 0;
+      origBoardTop = state.blackboard?.boardTop ?? 0;
       if (!state.settings.lockPosition) {
         const activeScale = getActiveScale();
         const { width: petW } = getPetDimensions(activeScale);
@@ -1014,12 +1133,31 @@
       const activeScale = getActiveScale();
       const { width: petW, height: petH } = getPetDimensions(activeScale);
       const { dockW } = getDockMetrics(activeScale);
-      const workW = state.workArea.width;
-      const workH = state.workArea.height;
+      const workW = state.workArea.width || 1920;
+      const workH = state.workArea.height || 1032;
       const anchor = document.getElementById("pet-anchor");
-      // MainWindow covers full workArea while modal is open => Haru glides freely across left/center/right with ZERO Settings wobble!
-      const nextX = Math.max(8, Math.min(workW - petW - 8, origX + Number(msg.dx || 0)));
-      const nextY = Math.max(10, Math.min(workH - petH - 12, origY + Number(msg.dy || 0)));
+      const rawDx = Number(msg.dx || 0);
+      const rawDy = Number(msg.dy || 0);
+
+      if (dragWithBlackboard && state.blackboard?.active) {
+        // Rigid bidirectional sync: drag Haru -> Blackboard moves together clamped cleanly inside WorkArea!
+        const bbW = state.blackboard.width || 760;
+        const bbH = state.blackboard.height || 500;
+        const groupMinX = Math.min(origX, origBoardLeft);
+        const groupMaxX = Math.max(origX + petW + dockW, origBoardLeft + bbW);
+        const groupMinY = Math.min(origY, origBoardTop - 36);
+        const groupMaxY = Math.max(origY + petH, origBoardTop + bbH);
+        const clampedDx = Math.max(12 - groupMinX, Math.min((workW - 12) - groupMaxX, rawDx));
+        const clampedDy = Math.max(8 - groupMinY, Math.min((workH - 12) - groupMaxY, rawDy));
+        state.petPos = { x: Math.round(origX + clampedDx), y: Math.round(origY + clampedDy) };
+        state.blackboard.boardLeft = Math.round(origBoardLeft + clampedDx);
+        state.blackboard.boardTop = Math.round(origBoardTop + clampedDy);
+        syncWindowBounds();
+        return;
+      }
+
+      const nextX = Math.max(8, Math.min(workW - petW - 8, origX + rawDx));
+      const nextY = Math.max(10, Math.min(workH - petH - 12, origY + rawDy));
       if (anchor) {
         const flipLeft = anchor.classList.contains("flip-left");
         const spaceRight = workW - (nextX + petW);
@@ -1815,6 +1953,29 @@
     const div = document.createElement("div");
     div.className = "chat-msg assistant";
 
+    const isStrictStyle = state.settings?.correctionStyle === "strict";
+    const isStructuredStrictCard = !!(correction && (isStrictStyle || correction.includes("[✏️") || correction.includes("❌") || correction.includes("✅ 修正")));
+
+    // Strict Coaching Mode: render structured [✏️ 语法与用词修正] card block at the TOP of Haru's reply
+    if (isStructuredStrictCard) {
+      const card = document.createElement("div");
+      card.className = "chat-strict-card";
+      const lines = String(correction).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const hasHeader = lines[0] && lines[0].includes("语法与用词修正");
+      const titleText = hasHeader ? lines[0] : "[✏️ 语法与用词修正]";
+      const bodyLines = hasHeader ? lines.slice(1) : lines;
+      card.innerHTML = `
+        <div class="chat-strict-head">${escapeHtml(titleText)}</div>
+        <div class="chat-strict-lines">
+          ${bodyLines.map((line) => {
+            const cls = line.startsWith("❌") ? "strict-err" : (line.startsWith("✅") ? "strict-ok" : "strict-note");
+            return `<div class="chat-strict-line ${cls}">${escapeHtml(line)}</div>`;
+          }).join("")}
+        </div>
+      `;
+      div.appendChild(card);
+    }
+
     const enDiv = document.createElement("div");
     enDiv.className = "chat-msg-text";
     // Render **target word** injected from the learner's active vocab pool as highlighted bold
@@ -1840,7 +2001,7 @@
       }
     }
 
-    if (correction) {
+    if (correction && !isStructuredStrictCard) {
       const tip = document.createElement("div");
       tip.className = "msg-tip";
       tip.textContent = `💡 ${correction}`;
@@ -2286,12 +2447,14 @@
       const bookSeen = seenPerBook.get(bId);
       pack.entries.forEach((e) => {
         if (!e || !e.word || !e.meaning) return;
-        const key = e.word.trim().toLowerCase();
+        const trimmedWord = e.word.trim();
+        if (trimmedWord.length <= 1) return;
+        const key = trimmedWord.toLowerCase();
         const normBookId = normalizeBookId(e.bookId || bId);
         const norm = {
           id: e.id || "",
           bookId: normBookId,
-          word: e.word.trim(),
+          word: trimmedWord,
           phonetic: e.phonetic || "",
           pos: e.pos || e.partOfSpeech || "",
           meaning: e.meaning.trim(),
@@ -2350,12 +2513,13 @@
   }
 
   function computeDailyTargets(goal, _ratio, activeBook) {
-    const enabledSet = new Set(getEnabledBooks());
-    const checked = getActiveFocusBooks();
-    const books = (activeBook && enabledSet.has(activeBook))
+    const enabled = getEnabledBooks();
+    const enabledSet = new Set(enabled);
+    const books = (activeBook && activeBook !== "all" && activeBook !== "weak" && enabledSet.has(activeBook))
       ? [activeBook]
-      : checked;
-    const targets = { toefl: 0, blender: 0, antigravity: 0, dev_compiler: 0 };
+      : enabled;
+    const targets = {};
+    ALL_BUILTIN_BOOKS.forEach((id) => { targets[id] = 0; });
     if (!books.length) return targets;
     const base = Math.floor(goal / books.length);
     let rem = goal - base * books.length;
@@ -2428,18 +2592,17 @@
         return added;
       };
 
-      const wantBlender = Math.max(0, targets.blender - countInQueue("blender"));
-      const wantAg = Math.max(0, targets.antigravity - countInQueue("antigravity"));
-      const wantDev = Math.max(0, targets.dev_compiler - countInQueue("dev_compiler"));
-      const wantToefl = Math.max(0, targets.toefl - countInQueue("toefl"));
-
       let unlocked = 0;
-      unlocked += unlockFromList(byBook.blender, Math.min(wantBlender, needed - unlocked));
-      unlocked += unlockFromList(byBook.antigravity, Math.min(wantAg, needed - unlocked));
-      unlocked += unlockFromList(byBook.dev_compiler, Math.min(wantDev, needed - unlocked));
-      unlocked += unlockFromList(byBook.toefl, Math.min(wantToefl, needed - unlocked));
+      const enabledBooks = getEnabledBooks();
+      for (const bId of enabledBooks) {
+        if (unlocked >= needed) break;
+        const want = Math.max(0, (targets[bId] || 0) - countInQueue(bId));
+        if (want > 0 && Array.isArray(byBook[bId]) && byBook[bId].length > 0) {
+          unlocked += unlockFromList(byBook[bId], Math.min(want, needed - unlocked));
+        }
+      }
 
-      // Fill any remainder from all enabled entries in natural wordRank order
+      // Fill any remainder from all enabled entries in natural order
       if (unlocked < needed) {
         unlockFromList(byBook.all, needed - unlocked);
       }
@@ -2801,6 +2964,12 @@
   }
 
   function renderQuizAtlasStage(preferredBook = null) {
+    if (state.blackboard?.active) {
+      if (preferredBook && SOFTWARE_ATLAS_BOOKS.includes(preferredBook)) state.blackboard.book = preferredBook;
+      syncQuizModeTabs("atlas");
+      renderBlackboardClassroom(false, false);
+      return;
+    }
     const body = document.getElementById("quiz-body");
     const prog = document.getElementById("quiz-progress-text");
     const titleEl = document.getElementById("quiz-card-title");
@@ -2897,51 +3066,78 @@
     btn.title = isBb ? "退出黑板模式，收回小窗" : "放大进入黑板讲课模式";
   }
 
-  function applyBlackboardGeometry() {
-    const activeScale = getActiveScale();
-    const { width: petW, height: petH } = getPetDimensions(activeScale);
-    const { dockW } = getDockMetrics(activeScale);
-    const workW = state.workArea.width;
-    const workH = state.workArea.height;
+  function applyBlackboardGeometry(_oneShotDirect = false) {
     const isExp = !!state.blackboard.expanded;
+    const baseScale = state.blackboard.savedPetScale || state.settings?.petScale || 1.0;
+    const targetScale = isExp
+      ? Math.min(1.65, Number((baseScale * 1.28).toFixed(2)))
+      : baseScale;
 
-    const leftTabReserve = 86;
-    const visualOverlap = -22; // compensates for Haru's ~34px transparent canvas side margin => ~10px real visual gap
-    const maxAvailW = workW - petW - dockW - leftTabReserve - 24;
+    if (Math.abs((HaruPet.getScale ? HaruPet.getScale() : baseScale) - targetScale) > 0.005) {
+      HaruPet.setScale(targetScale);
+    }
+
+    const { width: petW, height: petH } = getPetDimensions(targetScale);
+    const { dockW } = getDockMetrics(targetScale);
+    // Always use WPF DIP WorkArea from C# host (NOT window.innerWidth which equals compact MainWindow width!)
+    const workW = state.workArea.width || 1920;
+    const workH = state.workArea.height || 1032;
+
+    const petOverlapPx = isExp ? Math.round(52 * targetScale) : Math.round(28 * targetScale);
+    const visualOverlap = -petOverlapPx;
+
+    const maxAvailW = Math.max(660, workW - (petW + visualOverlap + dockW) - 36);
     const bbW = isExp
-      ? Math.round(Math.max(760, Math.min(workW * 0.80, maxAvailW)))
-      : Math.round(Math.max(700, Math.min(980, Math.min(workW * 0.56, maxAvailW))));
+      ? Math.round(Math.max(760, Math.min(workW * 0.71, maxAvailW)))
+      : Math.round(Math.max(700, Math.min(960, Math.min(workW * 0.56, maxAvailW))));
     const bbH = isExp
-      ? Math.round(Math.max(520, Math.min(workH * 0.85, workH - 54)))
+      ? Math.round(Math.max(540, Math.min(workH * 0.84, workH - 64)))
       : Math.round(Math.max(470, Math.min(600, Math.min(workH * 0.62, workH - 96))));
 
     state.blackboard.width = bbW;
     state.blackboard.height = bbH;
+    state.blackboard.petOverlap = petOverlapPx;
 
     document.documentElement.style.setProperty("--bb-w", `${bbW}px`);
     document.documentElement.style.setProperty("--bb-h", `${bbH}px`);
+    document.documentElement.style.setProperty("--bb-pet-overlap", `${petOverlapPx}px`);
 
-    const totalW = leftTabReserve + bbW + visualOverlap + petW + dockW;
-    const classroomLeft = Math.max(12, Math.round((workW - totalW) / 2)) + leftTabReserve;
-    const rightSpaceOk = (classroomLeft + bbW + visualOverlap + petW + dockW) <= (workW - 8);
-    const targetPetX = rightSpaceOk
-      ? Math.round(classroomLeft + bbW + visualOverlap)
-      : Math.max(12, Math.round(classroomLeft - leftTabReserve));
-    const targetPetY = Math.max(44, Math.min(workH - petH - 14, Math.round((workH - Math.max(bbH, petH)) / 2 + Math.max(0, bbH - petH))));
+    // Strictly center the Blackboard ITSELF dead-center on screen (ignoring Haru's width!),
+    // then position Haru right beside the Blackboard's right wooden frame (or left if space is tight).
+    let bbLeft = Math.max(16, Math.round((workW - bbW) / 2));
+    const bbTop = Math.max(44, Math.min(workH - bbH - 16, Math.round((workH - bbH) / 2)));
+
+    const fitsRight = (bbLeft + bbW + visualOverlap + petW + dockW) <= (workW - 10);
+    let targetPetX;
+    if (fitsRight) {
+      targetPetX = Math.round(bbLeft + bbW + visualOverlap);
+    } else if ((bbLeft + bbW + visualOverlap + petW) <= (workW - 10)) {
+      targetPetX = Math.round(bbLeft + bbW + visualOverlap);
+    } else {
+      targetPetX = Math.max(12, Math.round(bbLeft - petW - visualOverlap));
+    }
+    const targetPetY = Math.max(40, Math.min(workH - petH - 12, Math.round(bbTop + bbH - petH)));
+
+    state.blackboard.boardLeft = bbLeft;
+    state.blackboard.boardTop = bbTop;
 
     const anchor = document.getElementById("pet-anchor");
     if (anchor) {
-      anchor.classList.toggle("open-right", !rightSpaceOk);
+      anchor.classList.toggle("open-right", !fitsRight);
       anchor.classList.remove("flip-left");
     }
 
-    setPetPosition(targetPetX, targetPetY, false);
+    setPetPosition(targetPetX, targetPetY, false, targetScale, false);
   }
 
   function toggleBlackboardExpand() {
     if (!state.blackboard.active) return;
+    if (!state.blackboard.expanded && state.blackboard.savedPetScale == null) {
+      state.blackboard.savedPetScale = state.settings?.petScale || 1.0;
+    }
     state.blackboard.expanded = !state.blackboard.expanded;
-    applyBlackboardGeometry();
+    applyBlackboardGeometry(true);
+    renderBlackboardClassroom(false, false);
     const maxBtn = document.getElementById("bb-max-btn");
     if (maxBtn) {
       maxBtn.textContent = state.blackboard.expanded ? "❐" : "□";
@@ -2949,9 +3145,48 @@
     }
   }
 
+  function openBlackboardDirectly() {
+    if (state.activeModal) closeModals(true);
+    if (state.blackboard.active && state.activePanel === "quiz") {
+      renderBlackboardClassroom(false, false);
+      return;
+    }
+    // Prepare blackboard mode & DOM BEFORE unhiding #quiz-panel so white Quiz card NEVER flashes!
+    state.blackboard.savedPetPos = { x: state.petPos.x, y: state.petPos.y };
+    state.blackboard.savedPetScale = state.settings?.petScale || 1.0;
+    state.blackboard.active = true;
+    state.blackboard.expanded = false;
+    state.blackboard.view = "split";
+    state.blackboard.quiz = null;
+    state.blackboard.pageIndex = 0;
+
+    const panel = document.getElementById("quiz-panel");
+    if (panel) {
+      panel.classList.add("blackboard-mode");
+      panel.style.left = "";
+      panel.style.top = "";
+      panel.style.right = "";
+      panel.style.bottom = "";
+    }
+    updateBlackboardToggleButton();
+    renderBlackboardClassroom(false, false);
+
+    if (state.activePanel !== "quiz") {
+      closeFloatingPanels(true);
+      state.activePanel = "quiz";
+      panel?.classList.remove("hidden");
+      syncDockActiveButtons();
+      document.getElementById("side-dock")?.classList.add("active-dock");
+    }
+    applyBlackboardGeometry(true);
+    HostBridge.rpc("setBlackboardWindowState", { action: "enter" });
+    HaruPet.performAction("lecture");
+  }
+
   function enterBlackboardMode() {
     if (state.blackboard.active) return;
     state.blackboard.savedPetPos = { x: state.petPos.x, y: state.petPos.y };
+    state.blackboard.savedPetScale = state.settings?.petScale || 1.0;
     state.blackboard.active = true;
     state.blackboard.expanded = false;
     state.blackboard.view = "split";
@@ -2960,7 +3195,7 @@
 
     document.getElementById("quiz-panel")?.classList.add("blackboard-mode");
     updateBlackboardToggleButton();
-    applyBlackboardGeometry();
+    applyBlackboardGeometry(false);
     HostBridge.rpc("setBlackboardWindowState", { action: "enter" });
     HaruPet.performAction("lecture");
     renderBlackboardClassroom();
@@ -2969,17 +3204,23 @@
   function exitBlackboardMode(skipRerender = false) {
     if (!state.blackboard.active) return;
     stopBlackboardLecture();
+    const wasExpanded = !!state.blackboard.expanded;
+    const restoreScale = state.blackboard.savedPetScale || state.settings?.petScale || 1.0;
     state.blackboard.active = false;
     state.blackboard.expanded = false;
-    document.getElementById("quiz-panel")?.classList.remove("blackboard-mode");
+    state.blackboard.savedPetScale = null;
+    document.getElementById("quiz-panel")?.classList.remove("blackboard-mode", "bb-expanded");
     updateBlackboardToggleButton();
     HostBridge.rpc("setBlackboardWindowState", { action: "exit" });
 
-    // Restore Haru's original desktop position
+    // Restore Haru's original scale & desktop position smoothly when closing Blackboard!
+    if (wasExpanded) {
+      HaruPet.setScale(restoreScale);
+    }
     if (state.blackboard.savedPetPos) {
       const { x, y } = state.blackboard.savedPetPos;
       state.blackboard.savedPetPos = null;
-      setPetPosition(x, y, false);
+      setPetPosition(x, y, false, restoreScale, false);
     } else {
       syncWindowBounds(true);
     }
@@ -2992,7 +3233,7 @@
     }
   }
 
-  const BB_VOCAB_SHORT_LABELS = {
+  const BB_BOOK_SHORT_LABELS = {
     primary: "小学",
     junior: "初中",
     senior: "高中",
@@ -3000,97 +3241,418 @@
     cet6: "六级",
     kaoyan: "考研",
     toefl: "托福",
-    ielts: "雅思"
+    ielts: "雅思",
+    blender: "Blender",
+    antigravity: "Antigravity",
+    dev_compiler: "编程与编译"
   };
 
-  function getBlackboardChapters() {
-    const { grouped, books, allPool } = getAtlasGroupedByBook();
+  function getBookShortLabel(bookId) {
+    const id = normalizeBookId(bookId);
+    return BB_BOOK_SHORT_LABELS[id] || getBookDisplayName(id);
+  }
+
+  const BB_STARRED_KEY = "harumate_starred_words";
+
+  function getStarredWordSet() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(BB_STARRED_KEY) || "[]");
+      return new Set(Array.isArray(raw) ? raw.map((x) => String(x || "").trim().toLowerCase()).filter(Boolean) : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  function isWordStarred(word) {
+    const k = String(word || "").trim().toLowerCase();
+    return !!k && getStarredWordSet().has(k);
+  }
+
+  function toggleWordStarred(word) {
+    const k = String(word || "").trim().toLowerCase();
+    if (!k) return false;
+    const set = getStarredWordSet();
+    let nowStarred = false;
+    if (set.has(k)) {
+      set.delete(k);
+    } else {
+      set.add(k);
+      nowStarred = true;
+    }
+    try {
+      localStorage.setItem(BB_STARRED_KEY, JSON.stringify([...set]));
+    } catch {}
+    return nowStarred;
+  }
+
+  function collectStarredItems() {
+    const set = getStarredWordSet();
+    if (set.size === 0) return [];
+    const { map } = buildAllEntriesIndex(true);
+    const out = [];
+    set.forEach((k) => {
+      const entry = map.get(k);
+      if (entry) out.push(entry);
+    });
+    return out;
+  }
+
+  function getBlackboardModel() {
+    const enabledBooks = getEnabledBooks();
+    const enabledSet = new Set(enabledBooks);
+    const { map, byBook } = buildAllEntriesIndex(true);
+    const allEnabledPool = [];
+    enabledBooks.forEach((b) => {
+      if (Array.isArray(byBook[b])) allEnabledPool.push(...byBook[b]);
+    });
+    const fallbackPool = allEnabledPool.length ? allEnabledPool : (byBook.all || []);
+
+    // ==================== 1. 词书精背 (books) ====================
     if (state.quizTrack === "books") {
-      const enabledSet = new Set(getEnabledBooks());
       let vocabBooks = GENERAL_ENGLISH_BOOKS.filter((b) => enabledSet.has(b));
       if (!vocabBooks.length) vocabBooks = ["toefl"];
       if (!state.blackboard.vocabBook || !vocabBooks.includes(state.blackboard.vocabBook)) {
         state.blackboard.vocabBook = vocabBooks.includes("toefl") ? "toefl" : vocabBooks[0];
+        state.blackboard.vocabUnitIndex = 0;
+        state.blackboard.vocabPickerOpen = false;
       }
       const activeBook = state.blackboard.vocabBook;
-      const { byBook } = buildAllEntriesIndex(true);
+      const leftTabs = vocabBooks.map((b) => ({
+        id: b,
+        label: getBookShortLabel(b),
+        title: getBookDisplayName(b)
+      }));
       const bookEntries = byBook[activeBook] || [];
       if (!bookEntries.length) {
         return {
-          chapters: [],
-          allPool,
+          track: "books",
+          leftTabs,
+          activeLeftTabId: activeBook,
+          items: [],
+          allPool: fallbackPool,
           bookId: activeBook,
-          showBookPills: true,
-          books: vocabBooks,
-          isVocabBooks: true,
-          needsLazyLoad: activeBook,
-          unitPage: 0,
-          totalUnitPages: 1
+          kicker: getBookDisplayName(activeBook),
+          needsLazyLoad: activeBook
         };
       }
       const UNIT_SIZE = 20;
-      const UNITS_PER_PAGE = 8;
-      const totalUnits = Math.ceil(bookEntries.length / UNIT_SIZE);
-      const totalUnitPages = Math.max(1, Math.ceil(totalUnits / UNITS_PER_PAGE));
-      const unitPage = Math.max(0, Math.min(state.blackboard.vocabUnitPage || 0, totalUnitPages - 1));
-      state.blackboard.vocabUnitPage = unitPage;
+      const totalUnits = Math.max(1, Math.ceil(bookEntries.length / UNIT_SIZE));
+      const unitIdx = Math.max(0, Math.min(state.blackboard.vocabUnitIndex || 0, totalUnits - 1));
+      state.blackboard.vocabUnitIndex = unitIdx;
+      const startIdx = unitIdx * UNIT_SIZE;
+      const endIdx = Math.min(bookEntries.length, startIdx + UNIT_SIZE);
+      const items = bookEntries.slice(startIdx, endIdx);
 
-      const startUnit = unitPage * UNITS_PER_PAGE;
-      const endUnit = Math.min(totalUnits, startUnit + UNITS_PER_PAGE);
-      const chapters = [];
-      for (let u = startUnit; u < endUnit; u++) {
-        const slice = bookEntries.slice(u * UNIT_SIZE, (u + 1) * UNIT_SIZE);
-        if (slice.length) {
-          chapters.push({
-            name: `第 ${u + 1} 组`,
-            items: slice
-          });
+      // Compute learned/learning status for each unit for the dropdown number grid
+      const unitsMeta = [];
+      for (let u = 0; u < totalUnits; u++) {
+        const s = u * UNIT_SIZE;
+        const e = Math.min(bookEntries.length, s + UNIT_SIZE);
+        let learned = 0;
+        for (let i = s; i < e; i++) {
+          const p = getWordProgress(bookEntries[i].word);
+          if (p && p.status !== "unseen") learned++;
         }
+        const count = e - s;
+        const status = learned >= count && count > 0 ? "done" : (learned > 0 ? "partial" : "unseen");
+        unitsMeta.push({ index: u, start: s + 1, end: e, count, learned, status });
       }
+
       return {
-        chapters,
+        track: "books",
+        leftTabs,
+        activeLeftTabId: activeBook,
+        items,
         allPool: bookEntries,
         bookId: activeBook,
-        showBookPills: true,
-        books: vocabBooks,
-        isVocabBooks: true,
+        kicker: `${getBookDisplayName(activeBook)} · 第 ${unitIdx + 1} 组 (${startIdx + 1}-${endIdx})`,
         needsLazyLoad: null,
-        unitPage,
-        totalUnitPages,
-        totalUnits
+        unitIdx,
+        totalUnits,
+        unitRangeLabel: `第 ${unitIdx + 1} 组 (${startIdx + 1}-${endIdx}) / 共 ${totalUnits} 组`,
+        unitsMeta
       };
     }
+
+    // ==================== 2. 场景图鉴 (atlas) ====================
     if (state.quizTrack === "atlas") {
-      if (!books.includes(state.blackboard.book)) state.blackboard.book = books[0] || "blender";
-      const secMap = grouped[state.blackboard.book] || new Map();
-      const chapters = Array.from(secMap.entries()).map(([name, items]) => ({ name, items }));
-      return { chapters, allPool, bookId: state.blackboard.book, showBookPills: true, books };
-    }
-    if (state.quizTrack === "review") {
-      const mistakes = (state.weakWords || []).filter((w) => w && !w.mastered);
-      const chapters = [];
-      if (mistakes.length) chapters.push({ name: "错题专攻", items: mistakes });
-      const logs = state.dailyStudyLogs || {};
-      Object.keys(logs).sort().reverse().slice(0, 7).forEach((dKey) => {
-        const ids = new Set(logs[dKey] || []);
-        const dayItems = allPool.filter((e) => ids.has(e.id) || ids.has((e.word || "").toLowerCase()));
-        if (dayItems.length) chapters.push({ name: `${dKey.slice(5)} 学习记录`, items: dayItems });
+      let swBooks = SOFTWARE_ATLAS_BOOKS.filter((b) => enabledSet.has(b));
+      if (!swBooks.length) swBooks = [...SOFTWARE_ATLAS_BOOKS];
+      if (!state.blackboard.book || !swBooks.includes(state.blackboard.book)) {
+        state.blackboard.book = swBooks[0];
+        state.blackboard.section = "";
+      }
+      const activeSw = state.blackboard.book;
+      const leftTabs = swBooks.map((b) => ({
+        id: b,
+        label: getBookShortLabel(b),
+        title: getBookDisplayName(b)
+      }));
+      const swEntries = byBook[activeSw] || [];
+      if (!swEntries.length) {
+        return {
+          track: "atlas",
+          leftTabs,
+          activeLeftTabId: activeSw,
+          items: [],
+          allPool: fallbackPool,
+          bookId: activeSw,
+          kicker: getBookDisplayName(activeSw),
+          needsLazyLoad: activeSw
+        };
+      }
+      const secMap = new Map();
+      swEntries.forEach((e) => {
+        const sec = (e.uiSection || e.category || `${getBookShortLabel(activeSw)} · 核心界面`).trim();
+        if (!secMap.has(sec)) secMap.set(sec, []);
+        secMap.get(sec).push(e);
       });
-      if (!chapters.length) chapters.push({ name: "复习精选", items: allPool.slice(0, 12) });
-      return { chapters, allPool, bookId: resolveActiveQuizBook(), showBookPills: false, books };
+      const sections = Array.from(secMap.entries()).map(([name, list]) => ({ name, items: list }));
+      let activeSec = sections.find((s) => s.name === state.blackboard.section) || sections[0];
+      state.blackboard.section = activeSec ? activeSec.name : "";
+      return {
+        track: "atlas",
+        leftTabs,
+        activeLeftTabId: activeSw,
+        sections,
+        activeSectionName: state.blackboard.section,
+        items: activeSec ? activeSec.items : [],
+        allPool: swEntries,
+        bookId: activeSw,
+        kicker: activeSec ? activeSec.name : getBookDisplayName(activeSw),
+        needsLazyLoad: null
+      };
     }
-    // Default: "learn" (今日词单 batches)
-    const curBook = resolveActiveQuizBook();
-    const { batches } = ensureTodayBatch(curBook);
-    const chapters = (batches || []).map((batch, i) => ({
-      name: `第 ${i + 1} 批词单`,
-      items: batch
+
+    // ==================== 3. 专攻复习 (review: 按日历 | 错题本 | 星标词) ====================
+    if (state.quizTrack === "review") {
+      const validSubs = ["calendar", "mistakes", "starred"];
+      const sub = validSubs.includes(state.blackboard.reviewSub) ? state.blackboard.reviewSub : "calendar";
+      state.blackboard.reviewSub = sub;
+      const leftTabs = [
+        { id: "calendar", label: "按日历", title: "按日历复习（北京时间）" },
+        { id: "mistakes", label: "错题本", title: "错题专攻" },
+        { id: "starred", label: "星标词", title: "已星标收藏的重点词" }
+      ];
+      let filterBook = state.blackboard.reviewFilterBook || "all";
+      if (filterBook !== "all" && !enabledSet.has(filterBook)) {
+        filterBook = "all";
+        state.blackboard.reviewFilterBook = "all";
+      }
+
+      if (sub === "starred") {
+        let starred = collectStarredItems();
+        if (filterBook !== "all") {
+          starred = starred.filter((w) => normalizeBookId(w.bookId) === filterBook);
+        }
+        const pool = filterBook !== "all" && (byBook[filterBook] || []).length ? byBook[filterBook] : fallbackPool;
+        return {
+          track: "review",
+          reviewSub: "starred",
+          leftTabs,
+          activeLeftTabId: "starred",
+          filterBooks: enabledBooks,
+          activeFilterBook: filterBook,
+          items: starred,
+          allPool: pool,
+          bookId: filterBook !== "all" ? filterBook : resolveActiveQuizBook(),
+          kicker: `星标词${filterBook !== "all" ? ` · ${getBookShortLabel(filterBook)}` : ""} (${starred.length})`,
+          needsLazyLoad: null,
+          emptyHint: filterBook !== "all"
+            ? `「${getBookShortLabel(filterBook)}」暂无星标词，在详情卡右上角点 ☆ 即可收藏！`
+            : "还没有星标词～在黑板右侧详情卡点击 ☆ 星标 即可随时收藏重点词 ✨"
+        };
+      }
+
+      if (sub === "mistakes") {
+        let mistakes = collectMistakeItems();
+        if (filterBook !== "all") {
+          mistakes = mistakes.filter((w) => normalizeBookId(w.bookId) === filterBook);
+        }
+        const pool = filterBook !== "all" && (byBook[filterBook] || []).length ? byBook[filterBook] : fallbackPool;
+        return {
+          track: "review",
+          reviewSub: "mistakes",
+          leftTabs,
+          activeLeftTabId: "mistakes",
+          filterBooks: enabledBooks,
+          activeFilterBook: filterBook,
+          items: mistakes,
+          allPool: pool,
+          bookId: filterBook !== "all" ? filterBook : resolveActiveQuizBook(),
+          kicker: `错题专攻${filterBook !== "all" ? ` · ${getBookShortLabel(filterBook)}` : ""} (${mistakes.length})`,
+          needsLazyLoad: null,
+          emptyHint: filterBook !== "all"
+            ? `「${getBookShortLabel(filterBook)}」暂无未掌握错题，换个板块或去测验挑战吧！`
+            : "太棒了！当前没有待攻克的错题，去「按日历」温故知新吧 ✨"
+        };
+      }
+
+      // Calendar sub-view (strict Beijing Time Asia/Shanghai YYYY-MM-DD, skipping empty days)
+      const rawDays = getStudiedDateEntries();
+      const filteredDays = rawDays
+        .map((d) => {
+          const words = filterBook === "all"
+            ? d.words
+            : d.words.filter((w) => normalizeBookId(w.bookId) === filterBook);
+          return { ...d, words };
+        })
+        .filter((d) => d.words.length > 0);
+
+      let selDate = state.blackboard.reviewSelectedDate || "";
+      if (!selDate || !filteredDays.some((d) => d.dateKey === selDate)) {
+        selDate = filteredDays[0]?.dateKey || "";
+        state.blackboard.reviewSelectedDate = selDate;
+      }
+      const activeDay = filteredDays.find((d) => d.dateKey === selDate) || null;
+      const todayKey = todayStr();
+      if (!state.blackboard.reviewCalYear) {
+        const ref = selDate || todayKey;
+        state.blackboard.reviewCalYear = Number(ref.slice(0, 4)) || new Date().getFullYear();
+        state.blackboard.reviewCalMonth = (Number(ref.slice(5, 7)) || 1) - 1;
+      }
+      const pool = filterBook !== "all" && (byBook[filterBook] || []).length ? byBook[filterBook] : fallbackPool;
+      return {
+        track: "review",
+        reviewSub: "calendar",
+        leftTabs,
+        activeLeftTabId: "calendar",
+        filterBooks: enabledBooks,
+        activeFilterBook: filterBook,
+        studiedDays: filteredDays,
+        selectedDate: selDate,
+        activeDay,
+        items: activeDay ? activeDay.words : [],
+        allPool: pool,
+        bookId: filterBook !== "all" ? filterBook : resolveActiveQuizBook(),
+        kicker: activeDay
+          ? `按日历 · ${activeDay.dateKey} (${activeDay.words.length}词)`
+          : "按日历复习（北京时间）",
+        needsLazyLoad: null,
+        emptyHint: filterBook !== "all"
+          ? `「${getBookShortLabel(filterBook)}」暂无学习记录日期，完成任意测验后会自动按北京时间记录！`
+          : "暂无每日学习记录，完成一组学习/测验后将按北京时间自动打卡归档 📅"
+      };
+    }
+
+    // ==================== 4. 今日词单 (learn) ====================
+    ensureDailyActivePool(false);
+    let learnFilter = state.blackboard.learnFilterBook || "all";
+    if (learnFilter !== "all" && !enabledSet.has(learnFilter)) {
+      learnFilter = "all";
+      state.blackboard.learnFilterBook = "all";
+    }
+    if (learnFilter !== "all" && !(byBook[learnFilter] || []).length) {
+      return {
+        track: "learn",
+        leftTabs: [{ id: "batch_0", label: "第 1 批", title: "第 1 批" }],
+        activeLeftTabId: "batch_0",
+        filterBooks: enabledBooks,
+        activeFilterBook: learnFilter,
+        items: [],
+        allPool: fallbackPool,
+        bookId: learnFilter,
+        kicker: `今日词单 · ${getBookShortLabel(learnFilter)}`,
+        needsLazyLoad: learnFilter
+      };
+    }
+
+    const batchSize = getDailyBatchSize();
+    const vp = state.vocabProgress || normalizeVocabProgress(null);
+    const seen = new Set();
+    let todayItems = [];
+    for (const k of vp.dailyQueue || []) {
+      if (seen.has(k)) continue;
+      const entry = map.get(k);
+      if (!entry) continue;
+      const nb = normalizeBookId(entry.bookId);
+      if (!enabledSet.has(nb)) continue;
+      if (learnFilter !== "all" && nb !== learnFilter) continue;
+      seen.add(k);
+      todayItems.push(entry);
+    }
+
+    // If filtered to a specific enabled book and today's queue doesn't have words from it yet, pull up to batchSize unseen words
+    if (todayItems.length === 0) {
+      const sourcePool = learnFilter !== "all" ? (byBook[learnFilter] || []) : fallbackPool;
+      const unseen = sourcePool.filter((e) => {
+        const p = getWordProgress(e.word);
+        return !p || p.status === "unseen";
+      });
+      todayItems = (unseen.length ? unseen : sourcePool).slice(0, batchSize);
+    }
+
+    const batches = [];
+    for (let i = 0; i < todayItems.length; i += batchSize) {
+      batches.push(todayItems.slice(i, i + batchSize));
+    }
+    if (!batches.length) {
+      batches.push([]);
+    }
+    const leftTabs = batches.map((b, i) => ({
+      id: `batch_${i}`,
+      label: `第 ${i + 1} 批`,
+      title: `今日第 ${i + 1} 批 (${b.length}词)`
     }));
-    if (!chapters.length) {
-      const bookItems = allPool.filter((e) => e.bookId === curBook).slice(0, 10);
-      chapters.push({ name: "今日精选", items: bookItems });
+    let activeBatchId = state.blackboard.section;
+    if (!leftTabs.some((t) => t.id === activeBatchId)) {
+      activeBatchId = leftTabs[0].id;
+      state.blackboard.section = activeBatchId;
     }
-    return { chapters, allPool, bookId: curBook, showBookPills: false, books };
+    const batchIdx = Math.max(0, leftTabs.findIndex((t) => t.id === activeBatchId));
+    const items = batches[batchIdx] || [];
+    const pool = learnFilter !== "all" && (byBook[learnFilter] || []).length ? byBook[learnFilter] : fallbackPool;
+    return {
+      track: "learn",
+      leftTabs,
+      activeLeftTabId: activeBatchId,
+      filterBooks: enabledBooks,
+      activeFilterBook: learnFilter,
+      items,
+      allPool: pool,
+      bookId: learnFilter !== "all" ? learnFilter : (items[0]?.bookId || resolveActiveQuizBook()),
+      kicker: `今日词单 · 第 ${batchIdx + 1} 批${learnFilter !== "all" ? ` · ${getBookShortLabel(learnFilter)}` : ""}`,
+      needsLazyLoad: null,
+      emptyHint: "今日词单为空，请在设置中启用至少一个词库。"
+    };
+  }
+
+  function buildBbCalendarGridHtml(year, monthIdx, studiedMap, selectedDate) {
+    const firstDow = new Date(year, monthIdx, 1).getDay();
+    const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < firstDow; i++) {
+      cells.push(`<span class="bb-cal-cell empty"></span>`);
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dk = `${year}-${String(monthIdx + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const info = studiedMap.get(dk);
+      if (info) {
+        const cls = [
+          "bb-cal-cell studied",
+          info.isDueReview ? "due" : "",
+          dk === selectedDate ? "selected" : ""
+        ].filter(Boolean).join(" ");
+        const tip = info.isDueReview
+          ? `${dk} · 学过 ${info.words.length} 词（1/3/7天到期建议复习）`
+          : `${dk} · 学过 ${info.words.length} 词`;
+        cells.push(`<button type="button" class="${cls}" data-bb-cal-day="${dk}" title="${escapeHtml(tip)}">${d}${info.isDueReview ? `<span class="bb-cal-due-dot"></span>` : ""}</button>`);
+      } else {
+        cells.push(`<span class="bb-cal-cell muted">${d}</span>`);
+      }
+    }
+    return `
+      <div class="bb-cal-popover" id="bb-cal-popover">
+        <div class="bb-cal-head">
+          <button type="button" id="bb-cal-prev" class="bb-cal-nav" title="上个月">‹</button>
+          <span class="bb-cal-title">${year}年 ${monthIdx + 1}月</span>
+          <button type="button" id="bb-cal-next" class="bb-cal-nav" title="下个月">›</button>
+        </div>
+        <div class="bb-cal-weekdays"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+        <div class="bb-cal-grid">${cells.join("")}</div>
+        <div class="bb-cal-legend"><span><i class="bb-cal-dot-sample studied"></i>已学</span><span><i class="bb-cal-dot-sample due"></i>1/3/7天到期复习</span></div>
+      </div>
+    `;
   }
 
   const BB_TOP_TAB_SVG = `<svg viewBox="0 0 112 37" preserveAspectRatio="none" aria-hidden="true"><path d="M 3,37 C 9,37 12,27 15,9 C 17,2.5 21,0 28,0 L 84,0 C 91,0 95,2.5 97,9 C 100,27 103,37 109,37 Z"/></svg>`;
@@ -3323,12 +3885,15 @@
   }
 
   const BB_QUIZ_MODE_KEY = "harumate_bb_quiz_mode";
+  const BB_SPELL_FIRST_HINT_KEY = "harumate_bb_spell_first_hint";
+  const BB_SPELL_PHRASE_KW_KEY = "harumate_bb_spell_phrase_kw";
   const BB_SPELL_STOP_WORDS = new Set(["the", "and", "for", "with", "into", "from", "off", "out", "all", "new", "add", "set", "use", "run", "via", "per"]);
 
   function getBlackboardQuizMode() {
     try {
       const v = localStorage.getItem(BB_QUIZ_MODE_KEY);
-      return v === "choice" ? "choice" : "mixed";
+      if (v === "choice" || v === "spell") return v;
+      return "mixed";
     } catch {
       return "mixed";
     }
@@ -3336,7 +3901,36 @@
 
   function setBlackboardQuizMode(mode) {
     try {
-      localStorage.setItem(BB_QUIZ_MODE_KEY, mode === "choice" ? "choice" : "mixed");
+      const valid = mode === "choice" || mode === "spell" ? mode : "mixed";
+      localStorage.setItem(BB_QUIZ_MODE_KEY, valid);
+    } catch {}
+  }
+
+  function getSpellFirstHintEnabled() {
+    try {
+      return localStorage.getItem(BB_SPELL_FIRST_HINT_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function setSpellFirstHintEnabled(val) {
+    try {
+      localStorage.setItem(BB_SPELL_FIRST_HINT_KEY, val ? "1" : "0");
+    } catch {}
+  }
+
+  function getSpellPhraseKeywordOnly() {
+    try {
+      return localStorage.getItem(BB_SPELL_PHRASE_KW_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function setSpellPhraseKeywordOnly(val) {
+    try {
+      localStorage.setItem(BB_SPELL_PHRASE_KW_KEY, val ? "1" : "0");
     } catch {}
   }
 
@@ -3347,15 +3941,35 @@
     }
   }
 
-  function buildSpellingTarget(rawWord) {
-    const clean = String(rawWord || "").trim();
-    if (!clean) return null;
-    const tokens = clean.split(/\s+/);
+  function normalizeSpellAnswer(raw) {
+    return String(raw || "").trim().replace(/\s+/g, " ").toLowerCase();
+  }
+
+  function formatFirstLetterHint(target) {
+    const clean = String(target || "").trim();
+    if (!clean) return "";
+    return clean
+      .split(/\s+/)
+      .map((tok) => {
+        const m = tok.match(/[A-Za-z]/);
+        return m ? `${m[0]}...` : tok;
+      })
+      .join(" ");
+  }
+
+  function buildSpellingTarget(rawWord, phraseKeywordOnly = false) {
+    const clean = String(rawWord || "").trim().replace(/\s+/g, " ");
+    if (!clean || clean.length < 2 || !/[A-Za-z]{2,}/.test(clean)) return null;
+    const tokens = clean.split(" ");
     if (tokens.length === 1) {
-      if (!/^[A-Za-z][A-Za-z'-]{1,}[A-Za-z]$/.test(clean) || clean.length < 3) return null;
-      return { prefix: "", target: clean, suffix: "", isPhrase: false };
+      if (!/^[A-Za-z][A-Za-z'-]*[A-Za-z]$/.test(clean) || clean.length < 2) return null;
+      return { prefix: "", target: clean, suffix: "", isPhrase: false, isKeywordOnly: false };
     }
-    // Multi-word software button / phrase: blank ONLY 1 core alphabetic keyword
+    if (!phraseKeywordOnly) {
+      // Hardcore default: full English blind dictation for phrases (e.g. "Reject Hunk", "Overview Panel")
+      return { prefix: "", target: clean, suffix: "", isPhrase: true, isKeywordOnly: false };
+    }
+    // Optional pre-quiz toggle: blank ONLY 1 core alphabetic keyword for long phrases
     let bestIdx = -1;
     let bestScore = -1;
     tokens.forEach((tok, idx) => {
@@ -3367,35 +3981,21 @@
         bestIdx = idx;
       }
     });
-    if (bestIdx < 0) return null;
+    if (bestIdx < 0) {
+      return { prefix: "", target: clean, suffix: "", isPhrase: true, isKeywordOnly: false };
+    }
     return {
       prefix: tokens.slice(0, bestIdx).join(" "),
       target: tokens[bestIdx],
       suffix: tokens.slice(bestIdx + 1).join(" "),
-      isPhrase: true
+      isPhrase: true,
+      isKeywordOnly: true
     };
   }
 
-  function buildInitialRevealedSet(target) {
-    const set = new Set();
-    if (!target) return set;
-    set.add(0);
-    if (target.length >= 4) set.add(target.length - 1);
-    for (let i = 0; i < target.length; i++) {
-      if (!/[A-Za-z]/.test(target[i])) set.add(i);
-    }
-    return set;
-  }
-
-  function formatSpellingMask(target, revealedSet) {
-    return Array.from(target)
-      .map((ch, i) => (revealedSet && revealedSet.has(i) ? ch : "_"))
-      .join(" ");
-  }
-
   function buildSpellingDiffHtml(userRaw, target) {
-    const u = String(userRaw || "").trim();
-    const t = String(target || "").trim();
+    const u = String(userRaw || "").trim().replace(/\s+/g, " ");
+    const t = String(target || "").trim().replace(/\s+/g, " ");
     if (!u) return `<span class="bb-diff-err">（未输入）</span>`;
     const uLow = u.toLowerCase();
     const tLow = t.toLowerCase();
@@ -3429,28 +4029,30 @@
 
   function prepareBlackboardQuestionMeta(bq, qIndex) {
     const q = bq.questions[qIndex];
+    bq.spellAttempts = 0;
     if (!q) {
       bq.options = [];
-      bq.revealedSet = new Set();
       return;
     }
     if (q._qType === "spell_en" && q._spellInfo) {
       bq.options = [];
-      bq.revealedSet = buildInitialRevealedSet(q._spellInfo.target);
     } else {
       bq.options = buildBlackboardQuizOptions(q, bq.allPool);
-      bq.revealedSet = new Set();
     }
   }
 
   function startBlackboardQuiz(items, bookId, allPool, isRetryRound = false) {
     if (!items || !items.length) return;
     const mode = getBlackboardQuizMode();
+    const firstHintEnabled = getSpellFirstHintEnabled();
+    const phraseKwOnly = getSpellPhraseKeywordOnly();
     const preferSpell = isRetryRound || state.quizTrack === "review";
     const qs = items.slice(0, 12).map((x, idx) => {
-      const spellInfo = buildSpellingTarget(x.word);
+      const spellInfo = buildSpellingTarget(x.word, phraseKwOnly);
       let qType = "choice";
-      if (mode === "mixed" && spellInfo) {
+      if (mode === "spell" && spellInfo) {
+        qType = "spell_en";
+      } else if (mode === "mixed" && spellInfo) {
         const prev = getWordProgress(x.word);
         const alreadySeen = !!(prev && (prev.seenCount > 0 || prev.streak > 0));
         if (preferSpell) {
@@ -3474,10 +4076,12 @@
         correct: 0,
         missed: [],
         answered: false,
+        spellAttempts: 0,
+        firstHintEnabled,
+        phraseKwOnly,
         allPool: allPool || [],
         bookId: bookId || "all",
-        options: [],
-        revealedSet: new Set()
+        options: []
       };
       prepareBlackboardQuestionMeta(bq, 0);
       state.blackboard.quiz = bq;
@@ -3486,7 +4090,8 @@
 
   function buildDetailFocusHtml(cur, crispFade = false) {
     if (!cur) return `<div class="empty-state" style="color:#FAF6EE">当前章节暂无词条</div>`;
-    const maskCls = state.blackboard.maskZh ? "bb-zh-blurred" : "";
+    const maskCls = state.blackboard.maskZh ? "bb-zh-masked" : "";
+    const starred = isWordStarred(cur.word);
     return `
       <div class="bb-focus-bubble ${crispFade ? "bb-crisp-in" : ""}" id="bb-focus-bubble">
         <div class="bb-focus-head">
@@ -3498,26 +4103,29 @@
             ${cur.uiLocation ? `<div class="bb-focus-path">📍 ${escapeHtml(cur.uiLocation)}</div>` : ""}
           </div>
           <div class="bb-speak-actions">
+            <button type="button" id="bb-star-word" class="bb-ghost-btn bb-star-btn ${starred ? "starred" : ""}" title="${starred ? "取消星标" : "加入星标词"}">${starred ? "★ 已星标" : "☆ 星标"}</button>
             <button type="button" id="bb-read-word" class="bb-lecture-pill">🔊 读词</button>
             ${cur.example ? `<button type="button" id="bb-read-example" class="bb-ghost-btn">🔊 读例句</button>` : ""}
           </div>
         </div>
-        <div class="bb-focus-meaning ${maskCls}" data-bb-blur-toggle="1" title="${state.blackboard.maskZh ? "点击临时揭晓中文" : ""}">${escapeHtml(cur.meaning)}</div>
+        <div class="bb-focus-meaning ${maskCls}" data-bb-mask-toggle="1" role="button" tabindex="0" title="${state.blackboard.maskZh ? "点击揭晓释义" : ""}">
+          <span class="bb-mask-text">${escapeHtml(cur.meaning)}</span>
+          <span class="bb-mask-cover" aria-hidden="true">👁 点击揭晓释义</span>
+        </div>
         ${cur.example ? `
           <div class="bb-focus-example">
             <div>例：${escapeHtml(cur.example)}</div>
-            ${cur.exampleZh ? `<div class="bb-focus-example-zh ${maskCls}" data-bb-blur-toggle="1" title="${state.blackboard.maskZh ? "点击临时揭晓中文" : ""}">${escapeHtml(cur.exampleZh)}</div>` : ""}
+            ${cur.exampleZh ? `<div class="bb-focus-example-zh ${maskCls}" data-bb-mask-toggle="1" role="button" tabindex="0" title="${state.blackboard.maskZh ? "点击揭晓例句翻译" : ""}"><span class="bb-mask-text">${escapeHtml(cur.exampleZh)}</span><span class="bb-mask-cover" aria-hidden="true">👁 点击揭晓例句翻译</span></div>` : ""}
           </div>
         ` : ""}
       </div>
     `;
   }
 
-  // Updates ONLY the right detail card + active row + pager (left directory stays 100% still!)
+  // Updates ONLY the right detail card + active row + thumb card + pager (left directory stays 100% still!)
   function updateBlackboardDetailOnly(crispFade = true, autoSpeakWord = true) {
-    const { chapters } = getBlackboardChapters();
-    const activeChapter = chapters.find((c) => c.name === state.blackboard.section) || chapters[0];
-    const items = activeChapter?.items || [];
+    const model = getBlackboardModel();
+    const items = model.items || [];
     const total = Math.max(1, items.length);
     state.blackboard.pageIndex = Math.max(0, Math.min(state.blackboard.pageIndex, total - 1));
     const cur = items[state.blackboard.pageIndex] || items[0];
@@ -3536,6 +4144,16 @@
     const dirList = document.getElementById("bb-dir-list");
     dirList?.querySelectorAll("[data-bb-dir-idx]").forEach((el) => {
       const isAct = Number(el.dataset.bbDirIdx) === state.blackboard.pageIndex;
+      el.classList.toggle("active", isAct);
+      if (isAct && typeof el.scrollIntoView === "function") {
+        el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
+
+    // Sync active highlight in expanded right-side 3-col overview grid
+    const thumbGrid = document.getElementById("bb-thumb-grid");
+    thumbGrid?.querySelectorAll("[data-bb-thumb-idx]").forEach((el) => {
+      const isAct = Number(el.dataset.bbThumbIdx) === state.blackboard.pageIndex;
       el.classList.toggle("active", isAct);
       if (isAct && typeof el.scrollIntoView === "function") {
         el.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -3568,12 +4186,30 @@
   }
 
   function wireBlackboardDetailEvents(container, cur) {
-    container.querySelectorAll("[data-bb-blur-toggle]").forEach((el) => {
-      el.addEventListener("click", (e) => {
-        if (!el.classList.contains("bb-zh-blurred")) return;
+    container.querySelectorAll("[data-bb-mask-toggle]").forEach((el) => {
+      const toggleMask = (e) => {
+        if (!el.classList.contains("bb-zh-masked")) return;
         e.stopPropagation();
         el.classList.toggle("revealed");
+      };
+      el.addEventListener("click", toggleMask);
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggleMask(e);
+        }
       });
+    });
+    document.getElementById("bb-star-word")?.addEventListener("click", (e) => {
+      if (!cur?.word) return;
+      const nowStarred = toggleWordStarred(cur.word);
+      const btn = e.currentTarget;
+      btn.classList.toggle("starred", nowStarred);
+      btn.textContent = nowStarred ? "★ 已星标" : "☆ 星标";
+      btn.title = nowStarred ? "取消星标" : "加入星标词";
+      if (state.quizTrack === "review" && state.blackboard.reviewSub === "starred") {
+        renderBlackboardClassroom(false, false);
+      }
     });
     document.getElementById("bb-read-word")?.addEventListener("click", (e) => {
       if (!cur?.word) return;
@@ -3589,47 +4225,155 @@
     });
   }
 
+  function buildFilterPillsHtml(filterBooks, activeBook, dataAttr) {
+    const pills = [
+      `<button type="button" class="bb-filter-pill ${activeBook === "all" ? "active" : ""}" ${dataAttr}="all">全部</button>`
+    ];
+    (filterBooks || []).forEach((b) => {
+      pills.push(`<button type="button" class="bb-filter-pill ${activeBook === b ? "active" : ""}" ${dataAttr}="${escapeHtml(b)}">${escapeHtml(getBookShortLabel(b))}</button>`);
+    });
+    return `<div class="bb-filter-bar">${pills.join("")}</div>`;
+  }
+
+  function openBlackboardQuizSetupModal(items, bookId, allPool, batchTitle) {
+    const surface = document.querySelector("#quiz-body .bb-surface");
+    if (!surface || !items || !items.length) return;
+    document.getElementById("bb-quiz-setup-overlay")?.remove();
+
+    let selMode = getBlackboardQuizMode();
+    let selFirstHint = getSpellFirstHintEnabled();
+    let selPhraseKw = getSpellPhraseKeywordOnly();
+
+    const overlay = document.createElement("div");
+    overlay.id = "bb-quiz-setup-overlay";
+    overlay.className = "bb-modal-overlay";
+    overlay.innerHTML = `
+      <div class="bb-setup-card" role="dialog" aria-modal="true" aria-label="测验模式设置">
+        <div class="bb-setup-head">
+          <div>
+            <h3 class="bb-setup-title">测验模式设置</h3>
+            <div class="bb-setup-sub">${escapeHtml(batchTitle || "本组词单")} · 共 ${items.length} 词</div>
+          </div>
+          <button type="button" id="bb-setup-close" class="bb-win-btn" title="关闭">×</button>
+        </div>
+
+        <div class="bb-setup-modes" role="radiogroup" aria-label="选择测验模式">
+          <button type="button" class="bb-setup-mode-card ${selMode === "choice" ? "active" : ""}" data-setup-mode="choice">
+            <span class="bb-setup-mode-icon">⚡</span>
+            <strong>仅选择题</strong>
+            <span>看英选汉，快速巩固词义</span>
+          </button>
+          <button type="button" class="bb-setup-mode-card ${selMode === "mixed" ? "active" : ""}" data-setup-mode="mixed">
+            <span class="bb-setup-mode-icon">🎯</span>
+            <strong>选+拼混合</strong>
+            <span>选择与英文默写交替进阶</span>
+          </button>
+          <button type="button" class="bb-setup-mode-card ${selMode === "spell" ? "active" : ""}" data-setup-mode="spell">
+            <span class="bb-setup-mode-icon">✍️</span>
+            <strong>纯英文默写</strong>
+            <span>无提示硬核全英文拼写挑战</span>
+          </button>
+        </div>
+
+        <div class="bb-setup-switches" id="bb-setup-switches">
+          <label class="bb-setup-switch-row">
+            <div>
+              <div class="bb-setup-sw-title">首字母提示</div>
+              <div class="bb-setup-sw-desc">默认关闭以保持挑战性；开启后默写题展示首字母</div>
+            </div>
+            <span class="bb-toggle-switch">
+              <input type="checkbox" id="bb-setup-first-hint" ${selFirstHint ? "checked" : ""} />
+              <span class="bb-toggle-track"></span>
+            </span>
+          </label>
+          <label class="bb-setup-switch-row">
+            <div>
+              <div class="bb-setup-sw-title">长短语仅填关键词</div>
+              <div class="bb-setup-sw-desc">多词短语只挖空 1 个核心词，降低打字负担</div>
+            </div>
+            <span class="bb-toggle-switch">
+              <input type="checkbox" id="bb-setup-phrase-kw" ${selPhraseKw ? "checked" : ""} />
+              <span class="bb-toggle-track"></span>
+            </span>
+          </label>
+        </div>
+
+        <div class="bb-setup-footer">
+          <button type="button" id="bb-setup-cancel" class="bb-ghost-btn">取消</button>
+          <button type="button" id="bb-setup-go" class="bb-start-quiz-btn bb-amber-cta">进入测验 →</button>
+        </div>
+      </div>
+    `;
+
+    surface.appendChild(overlay);
+
+    const syncSwitchState = () => {
+      const swBox = document.getElementById("bb-setup-switches");
+      if (swBox) swBox.classList.toggle("dimmed", selMode === "choice");
+    };
+    syncSwitchState();
+
+    overlay.querySelectorAll("[data-setup-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selMode = btn.dataset.setupMode || "mixed";
+        overlay.querySelectorAll("[data-setup-mode]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.setupMode === selMode);
+        });
+        syncSwitchState();
+      });
+    });
+
+    document.getElementById("bb-setup-first-hint")?.addEventListener("change", (e) => {
+      selFirstHint = !!e.target.checked;
+    });
+    document.getElementById("bb-setup-phrase-kw")?.addEventListener("change", (e) => {
+      selPhraseKw = !!e.target.checked;
+    });
+
+    const closeModal = () => overlay.remove();
+    document.getElementById("bb-setup-close")?.addEventListener("click", closeModal);
+    document.getElementById("bb-setup-cancel")?.addEventListener("click", closeModal);
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) closeModal();
+    });
+
+    document.getElementById("bb-setup-go")?.addEventListener("click", () => {
+      setBlackboardQuizMode(selMode);
+      setSpellFirstHintEnabled(selFirstHint);
+      setSpellPhraseKeywordOnly(selPhraseKw);
+      closeModal();
+      stopBlackboardLecture();
+      startBlackboardQuiz(items, bookId, allPool, false);
+    });
+  }
+
   function renderBlackboardClassroom(animateWrite = false, _fromErase = false) {
     const body = document.getElementById("quiz-body");
     if (!body) return;
     document.getElementById("btn-header-restudy")?.classList.add("hidden");
+    const panelEl = document.getElementById("quiz-panel");
+    if (panelEl) {
+      panelEl.classList.add("blackboard-mode");
+      panelEl.classList.toggle("bb-expanded", !!state.blackboard.expanded);
+    }
 
+    const model = getBlackboardModel();
     const {
-      chapters,
-      allPool,
-      bookId,
-      showBookPills,
-      books,
-      isVocabBooks,
-      needsLazyLoad,
-      unitPage = 0,
-      totalUnitPages = 1
-    } = getBlackboardChapters();
-    if (needsLazyLoad) {
-      body.innerHTML = `<div class="bb-surface"><div class="empty-state" style="color:#FAF6EE">正在按需加载「${escapeHtml(getBookDisplayName(needsLazyLoad))}」词库...</div></div>`;
-      ensureBookLoaded(needsLazyLoad).then(() => {
-        if (state.activePanel === "quiz" && state.blackboard.active) {
-          renderBlackboardClassroom(false, false);
-        }
-      });
-      return;
-    }
-    if (!chapters.length) {
-      body.innerHTML = `<div class="bb-surface"><div class="empty-state" style="color:#FAF6EE">当前暂无可展示词条。</div></div>`;
-      return;
-    }
+      track,
+      leftTabs = [],
+      activeLeftTabId = "",
+      items = [],
+      allPool = [],
+      bookId = "toefl",
+      kicker = "",
+      needsLazyLoad = null
+    } = model;
 
-    let activeChapter = chapters.find((c) => c.name === state.blackboard.section) || chapters[0];
-    state.blackboard.section = activeChapter.name;
-    const items = activeChapter.items || [];
-    const total = Math.max(1, items.length);
-    state.blackboard.pageIndex = Math.max(0, Math.min(state.blackboard.pageIndex, total - 1));
-    const cur = items[state.blackboard.pageIndex] || items[0];
-
+    // Top 4 protruding sticky notes ONLY (no left protruding tabs!)
     const topTabs = [
-      { id: "atlas", label: "场景图鉴" },
-      { id: "books", label: "词书精背" },
       { id: "learn", label: "今日词单" },
+      { id: "books", label: "词书精背" },
+      { id: "atlas", label: "场景图鉴" },
       { id: "review", label: "专攻复习" }
     ];
 
@@ -3641,7 +4385,6 @@
     if (!surface) {
       body.innerHTML = `
         <div class="bb-top-tabs hit-zone" id="bb-top-tabs" role="tablist" aria-label="黑板课堂模式切换"></div>
-        <div class="bb-left-tabs hit-zone" id="bb-left-tabs" aria-label="章节书签"></div>
         <div class="bb-surface">
           <div class="bb-topbar" id="bb-topbar"></div>
           <div class="bb-stage-content" id="bb-stage-content"></div>
@@ -3653,25 +4396,20 @@
           </div>
         </div>
       `;
+    } else {
+      // Ensure any legacy left-tabs container is removed
+      document.getElementById("bb-left-tabs")?.remove();
     }
 
     const topTabsEl = document.getElementById("bb-top-tabs");
-    const leftTabsEl = document.getElementById("bb-left-tabs");
     const topbarEl = document.getElementById("bb-topbar");
     const stageEl = document.getElementById("bb-stage-content");
-    if (!topTabsEl || !leftTabsEl || !topbarEl || !stageEl) return;
+    if (!topTabsEl || !topbarEl || !stageEl) return;
 
     topTabsEl.innerHTML = topTabs.map((t) => `
       <button type="button" class="bb-top-tab ${state.quizTrack === t.id ? "active" : ""}" data-bb-track="${t.id}" role="tab">
         ${BB_TOP_TAB_SVG}
         <span>${t.label}</span>
-      </button>
-    `).join("");
-
-    leftTabsEl.innerHTML = chapters.slice(0, 9).map((ch) => `
-      <button type="button" class="bb-left-tab ${ch.name === activeChapter.name ? "active" : ""}" data-bb-sec="${escapeHtml(ch.name)}" title="${escapeHtml(ch.name)} (${ch.items.length})">
-        ${BB_LEFT_TAB_SVG}
-        <span>${escapeHtml(formatShortTabLabel(ch.name))}</span>
       </button>
     `).join("");
 
@@ -3689,7 +4427,23 @@
       </div>
     `;
 
-    if (isQuiz) {
+    if (needsLazyLoad) {
+      topbarEl.innerHTML = `
+        <div class="bb-topbar-left">
+          <span class="bb-section-kicker">${escapeHtml(kicker || getBookDisplayName(needsLazyLoad))}</span>
+        </div>
+        ${rightControlsHtml}
+      `;
+      stageEl.innerHTML = `<div class="empty-state" style="color:#FAF6EE">正在按需加载「${escapeHtml(getBookDisplayName(needsLazyLoad))}」词库...</div>`;
+      ensureBookLoaded(needsLazyLoad).then((loaded) => {
+        if (!state.blackboard.active || state.activePanel !== "quiz") return;
+        if (loaded && Array.isArray(loaded.entries) && loaded.entries.length > 0) {
+          renderBlackboardClassroom(false, false);
+        } else {
+          stageEl.innerHTML = `<div class="empty-state" style="color:#FAF6EE">未能加载「${escapeHtml(getBookDisplayName(needsLazyLoad))}」词库，请检查词库文件或稍后重试。</div>`;
+        }
+      });
+    } else if (isQuiz) {
       const doneQuiz = bq.index >= bq.questions.length;
       const curQ = !doneQuiz ? bq.questions[bq.index] : null;
       const typeLabel = curQ?._qType === "spell_en" ? "拼写默写" : "选择题";
@@ -3701,90 +4455,258 @@
         </div>
         ${rightControlsHtml}
       `;
-    } else {
-      const activeBookVal = isVocabBooks ? bookId : state.blackboard.book;
-      const bookPillsHtml = showBookPills
-        ? `<div class="bb-book-mini-pills">
-             ${books.map((b) => {
-               const label = isVocabBooks
-                 ? (BB_VOCAB_SHORT_LABELS[b] || getBookDisplayName(b))
-                 : (ATLAS_BOOK_LABELS[b] || b).replace(/^[^\s]+\s+/, "");
-               return `<button type="button" class="bb-book-mini ${b === activeBookVal ? "active" : ""}" data-bb-book="${b}">${escapeHtml(label)}</button>`;
-             }).join("")}
-           </div>`
-        : "";
-      const unitPagerHtml = (isVocabBooks && totalUnitPages > 1)
-        ? `<div class="bb-book-mini-pills" style="margin-left:4px;">
-             <button type="button" class="bb-book-mini" id="bb-unit-page-prev" ${unitPage <= 0 ? "disabled" : ""} title="上一批词组">‹</button>
-             <span style="font-size:11px;color:rgba(250,246,238,0.68);padding:0 3px;">${unitPage + 1}/${totalUnitPages}</span>
-             <button type="button" class="bb-book-mini" id="bb-unit-page-next" ${unitPage >= totalUnitPages - 1 ? "disabled" : ""} title="下一批词组">›</button>
-           </div>`
-        : "";
-      const kickerText = isVocabBooks
-        ? `${getBookDisplayName(bookId)} · ${activeChapter.name}`
-        : activeChapter.name;
-      topbarEl.innerHTML = `
-        <div class="bb-topbar-left">
-          <span class="bb-section-kicker">${escapeHtml(kickerText)}</span>
-          ${bookPillsHtml}
-          ${unitPagerHtml}
-        </div>
-        ${rightControlsHtml}
-      `;
-    }
-
-    stageEl.classList.remove("bb-erasing-z", "bb-erasing-quick");
-
-    if (isQuiz) {
+      stageEl.classList.remove("bb-erasing-z", "bb-erasing-quick");
       renderBlackboardQuizStage(stageEl, bq, items, bookId, allPool, animateWrite);
     } else {
       clearBlackboardQuizKeyHandler();
-      const maskCls = state.blackboard.maskZh ? "bb-zh-blurred" : "";
-      const bbQuizMode = getBlackboardQuizMode();
-      stageEl.innerHTML = `
-        <div class="bb-split">
-          <div class="bb-dir-col">
-            <div class="bb-dir-list" id="bb-dir-list">
-              ${items.map((it, idx) => `
-                <button type="button" class="bb-dir-item ${idx === state.blackboard.pageIndex ? "active" : ""}" data-bb-dir-idx="${idx}">
-                  <div class="bb-dir-top">
-                    <span class="bb-dir-word">${escapeHtml(it.word)}</span>
-                    ${it.shortcut ? `<span class="bb-dir-kbd">${escapeHtml(it.shortcut)}</span>` : ""}
-                  </div>
-                  <div class="bb-dir-zh ${maskCls}" data-bb-blur-toggle="1">${escapeHtml(it.meaning)}</div>
+      const total = items.length;
+      if (total > 0) {
+        state.blackboard.pageIndex = Math.max(0, Math.min(state.blackboard.pageIndex, total - 1));
+      } else {
+        state.blackboard.pageIndex = 0;
+      }
+      const cur = items[state.blackboard.pageIndex] || null;
+
+      topbarEl.innerHTML = `
+        <div class="bb-topbar-left">
+          <span class="bb-section-kicker">${escapeHtml(kicker)}</span>
+        </div>
+        ${rightControlsHtml}
+      `;
+
+      stageEl.classList.remove("bb-erasing-z", "bb-erasing-quick");
+
+      const maskCls = state.blackboard.maskZh ? "bb-zh-masked" : "";
+
+      // Internal sub-tabs bar + inline "+ 添加/管理词书 / 图鉴" or "+ 再来一批" button
+      const canManageBooks = track === "books" || track === "atlas";
+      const manageBtnLabel = track === "books" ? "+ 添加/管理词书" : "+ 添加/管理图鉴";
+      const showAddBatchBtn = track === "learn";
+      const subTabsBarHtml = (leftTabs.length > 0 || canManageBooks || showAddBatchBtn)
+        ? `<div class="bb-sub-pills-bar" role="tablist">
+             ${leftTabs.map((tab) => `
+               <button type="button" class="bb-sub-pill ${tab.id === activeLeftTabId ? "active" : ""}" data-bb-left-id="${escapeHtml(tab.id)}" title="${escapeHtml(tab.title || tab.label)}">
+                 ${escapeHtml(tab.label)}
+               </button>
+             `).join("")}
+             ${showAddBatchBtn ? `<button type="button" id="bb-add-batch-btn" class="bb-sub-pill bb-manage-pill" title="为当前筛选板块再解锁新的一批单词">+ 再来一批</button>` : ""}
+             ${canManageBooks ? `<button type="button" id="bb-manage-books-btn" class="bb-sub-pill bb-manage-pill ${state.blackboard.bookMgrOpen ? "open" : ""}">${manageBtnLabel}</button>` : ""}
+           </div>`
+        : "";
+
+      const enabledSetNow = new Set(getEnabledBooks());
+      const mgrCandidates = track === "books"
+        ? ["primary", "junior", "senior", "cet4", "cet6", "kaoyan", "toefl", "ielts"]
+        : ["antigravity", "blender", "dev_compiler"];
+      const inlineMgrHtml = (canManageBooks && state.blackboard.bookMgrOpen)
+        ? `
+          <div class="bb-inline-mgr-popover" id="bb-inline-mgr-popover">
+            <div class="bb-inline-mgr-head">
+              <span>${track === "books" ? "勾选启用升学与考试词书" : "勾选启用桌面软件场景图鉴"}</span>
+              <button type="button" id="bb-mgr-close" class="bb-mgr-done-btn">完成</button>
+            </div>
+            <div class="bb-inline-mgr-chips">
+              ${mgrCandidates.map((id) => {
+                const on = enabledSetNow.has(id);
+                return `<button type="button" class="bb-mgr-chip ${on ? "active" : ""}" data-bb-mgr-book="${id}"><span>${on ? "✓" : "+"}</span><span>${escapeHtml(getBookShortLabel(id))}</span></button>`;
+              }).join("")}
+            </div>
+            <div id="bb-mgr-warn" class="bb-mgr-warn hidden">至少需要保留 1 个已启用词库</div>
+          </div>
+        `
+        : "";
+
+      // Build left column header controls per track
+      let leftTopHtml = "";
+      if (track === "learn") {
+        leftTopHtml = `
+          ${subTabsBarHtml}
+          ${buildFilterPillsHtml(model.filterBooks, model.activeFilterBook, "data-bb-learn-filter")}
+        `;
+      } else if (track === "books") {
+        const pickerOpen = !!state.blackboard.vocabPickerOpen;
+        const gridHtml = pickerOpen
+          ? `<div class="bb-unit-grid-popover" id="bb-unit-grid-popover">
+               ${(model.unitsMeta || []).map((u) => `
+                 <button type="button" class="bb-unit-num-btn status-${u.status} ${u.index === model.unitIdx ? "active" : ""}" data-bb-unit-jump="${u.index}" title="第 ${u.index + 1} 组 (${u.start}-${u.end}) · 已学 ${u.learned}/${u.count}">
+                   <span>${u.index + 1}</span>
+                 </button>
+               `).join("")}
+             </div>`
+          : "";
+        leftTopHtml = `
+          ${subTabsBarHtml}
+          ${inlineMgrHtml}
+          <div class="bb-unit-selector-wrap">
+            <div class="bb-unit-selector-bar">
+              <button type="button" class="bb-unit-arrow" id="bb-unit-prev" ${model.unitIdx <= 0 ? "disabled" : ""} title="上一组">‹</button>
+              <button type="button" class="bb-unit-dropdown-btn ${pickerOpen ? "open" : ""}" id="bb-unit-dropdown" title="点击展开组号网格快速跳转">
+                <span>${escapeHtml(model.unitRangeLabel || "第 1 组")}</span>
+                <span class="bb-unit-caret">▾</span>
+              </button>
+              <button type="button" class="bb-unit-arrow" id="bb-unit-next" ${model.unitIdx >= (model.totalUnits || 1) - 1 ? "disabled" : ""} title="下一组">›</button>
+            </div>
+            ${gridHtml}
+          </div>
+        `;
+      } else if (track === "atlas") {
+        leftTopHtml = `
+          ${subTabsBarHtml}
+          ${inlineMgrHtml}
+        `;
+      } else if (track === "review") {
+        const filterHtml = buildFilterPillsHtml(model.filterBooks, model.activeFilterBook, "data-bb-review-filter");
+        if (model.reviewSub === "calendar") {
+          const days = model.studiedDays || [];
+          const studiedMap = new Map(days.map((d) => [d.dateKey, d]));
+          const datePills = days.length
+            ? days.map((d) => `
+                <button type="button" class="bb-date-pill ${d.dateKey === model.selectedDate ? "active" : ""} ${d.isDueReview ? "due" : ""}" data-bb-cal-pill="${d.dateKey}" title="${d.dateKey} · 学过 ${d.words.length} 词${d.isDueReview ? "（1/3/7天到期建议复习）" : ""}">
+                  <span>${escapeHtml(d.label)}</span>
+                  <span class="bb-date-cnt">${d.words.length}</span>
+                  ${d.isDueReview ? `<span class="bb-date-due-dot"></span>` : ""}
                 </button>
+              `).join("")
+            : `<span class="bb-date-empty-tip">暂无打卡日期</span>`;
+          const calGrid = state.blackboard.reviewCalOpen
+            ? buildBbCalendarGridHtml(state.blackboard.reviewCalYear, state.blackboard.reviewCalMonth, studiedMap, model.selectedDate)
+            : "";
+          leftTopHtml = `
+            ${subTabsBarHtml}
+            ${filterHtml}
+            <div class="bb-cal-strip-row">
+              <div class="bb-date-pills-scroll">${datePills}</div>
+              <button type="button" id="bb-cal-toggle" class="bb-cal-toggle-btn ${state.blackboard.reviewCalOpen ? "active" : ""}" title="展开或收起北京时间月历">📅 月历</button>
+            </div>
+            ${calGrid}
+          `;
+        } else {
+          leftTopHtml = `
+            ${subTabsBarHtml}
+            ${filterHtml}
+          `;
+        }
+      }
+
+      const renderDirWordRow = (it, idx) => `
+        <div class="bb-dir-item ${idx === state.blackboard.pageIndex ? "active" : ""} ${state.blackboard.maskZh ? "is-masked" : ""}" data-bb-dir-idx="${idx}" role="button" tabindex="0">
+          <div class="bb-dir-top">
+            <span class="bb-dir-word">${escapeHtml(it.word)}</span>
+            ${it.shortcut
+              ? `<span class="bb-dir-kbd">${escapeHtml(it.shortcut)}</span>`
+              : (it.wrongCount && track === "review" && model.reviewSub === "mistakes"
+                ? `<span class="bb-dir-err">错${it.wrongCount}次</span>`
+                : (state.blackboard.maskZh ? `<span class="bb-dir-mask-dot" title="自测模式：在右侧点击揭晓释义" aria-hidden="true"></span>` : ""))}
+          </div>
+          ${state.blackboard.maskZh ? "" : `<div class="bb-dir-zh">${escapeHtml(it.meaning)}</div>`}
+        </div>
+      `;
+
+      // Build left directory list HTML (atlas uses section accordion; others use flat word rows)
+      let dirListHtml = "";
+      if (track === "atlas" && Array.isArray(model.sections) && model.sections.length > 0) {
+        dirListHtml = model.sections.map((sec) => {
+          const isSecActive = sec.name === model.activeSectionName;
+          return `
+            <div class="bb-atlas-sec-group ${isSecActive ? "active" : ""}">
+              <button type="button" class="bb-atlas-sec-head ${isSecActive ? "active" : ""}" data-bb-atlas-sec="${escapeHtml(sec.name)}" title="${escapeHtml(sec.name)}">
+                <span class="bb-atlas-sec-name">${escapeHtml(sec.name)}</span>
+                <span class="bb-atlas-sec-cnt">${sec.items.length}</span>
+              </button>
+              ${isSecActive ? `
+                <div class="bb-atlas-sec-items">
+                  ${sec.items.map((it, idx) => renderDirWordRow(it, idx)).join("")}
+                </div>
+              ` : ""}
+            </div>
+          `;
+        }).join("");
+      } else if (items.length > 0) {
+        dirListHtml = items.map((it, idx) => renderDirWordRow(it, idx)).join("");
+      } else {
+        dirListHtml = `<div class="bb-dir-empty">${escapeHtml(model.emptyHint || "当前暂无词条")}</div>`;
+      }
+
+      // Expanded mode right-bottom 3-column compact overview grid (`本组词板一览`)
+      const expandedGridHtml = (state.blackboard.expanded && items.length > 0)
+        ? `
+          <div class="bb-overview-grid-wrap" id="bb-overview-grid-wrap">
+            <div class="bb-overview-grid-head">
+              <span class="bb-overview-grid-title">本组词板一览（${items.length} 词 · 点击切入上方详情）</span>
+            </div>
+            <div class="bb-thumb-grid" id="bb-thumb-grid">
+              ${items.map((it, idx) => `
+                <div class="bb-thumb-card ${idx === state.blackboard.pageIndex ? "active" : ""}" data-bb-thumb-idx="${idx}" role="button" tabindex="0">
+                  <div class="bb-thumb-top">
+                    <span class="bb-thumb-word">${escapeHtml(it.word)}</span>
+                    ${it.shortcut ? `<span class="bb-dir-kbd">${escapeHtml(it.shortcut)}</span>` : (state.blackboard.maskZh ? `<span class="bb-dir-mask-dot" aria-hidden="true"></span>` : "")}
+                  </div>
+                  ${state.blackboard.maskZh ? "" : `<div class="bb-thumb-zh">${escapeHtml(it.meaning)}</div>`}
+                </div>
               `).join("")}
+            </div>
+          </div>
+        `
+        : "";
+
+      stageEl.innerHTML = `
+        <div class="bb-split ${state.blackboard.expanded ? "is-expanded" : ""}">
+          <div class="bb-dir-col">
+            ${leftTopHtml}
+            <div class="bb-dir-list" id="bb-dir-list">
+              ${dirListHtml}
             </div>
           </div>
 
           <div class="bb-detail-col" id="bb-detail-col">
             <div class="bb-focus-wrap" id="bb-focus-wrap">
-              ${buildDetailFocusHtml(cur, animateWrite)}
+              ${cur ? buildDetailFocusHtml(cur, animateWrite) : `<div class="empty-state" style="color:rgba(250,246,238,0.72)">${escapeHtml(model.emptyHint || "当前暂无词条")}</div>`}
             </div>
-            <div class="bb-detail-eraser-overlay" id="bb-detail-eraser-overlay">
-              <div class="bb-eraser-sweep">
-                <div class="bb-eraser-trail"></div>
-                ${BB_ERASER_SVG}
-              </div>
-            </div>
+            ${expandedGridHtml}
           </div>
         </div>
 
         <div class="bb-overview-footer">
           <div class="bb-overview-left">
-            <button type="button" id="bb-toggle-mask" class="bb-mask-btn ${state.blackboard.maskZh ? "active" : ""}">${state.blackboard.maskZh ? "👁 显示中文" : "🙈 遮住中文自测"}</button>
+            <button type="button" id="bb-toggle-mask" class="bb-mask-btn ${state.blackboard.maskZh ? "active" : ""}">${state.blackboard.maskZh ? "👁 显示全部中文" : "👁 遮住中文自测"}</button>
           </div>
           <div class="bb-footer-right">
             <div class="bb-pager">
-              <span class="bb-counter" id="bb-counter">${state.blackboard.pageIndex + 1} / ${total}</span>
-              <button type="button" id="bb-prev" class="bb-page-btn" ${state.blackboard.pageIndex <= 0 ? "disabled" : ""} title="上一条">←</button>
-              <button type="button" id="bb-next" class="bb-page-btn" ${state.blackboard.pageIndex >= total - 1 ? "disabled" : ""} title="下一条">→</button>
+              <span class="bb-counter" id="bb-counter">${total > 0 ? `${state.blackboard.pageIndex + 1} / ${total}` : "0 / 0"}</span>
+              <button type="button" id="bb-prev" class="bb-page-btn" ${state.blackboard.pageIndex <= 0 || total === 0 ? "disabled" : ""} title="上一条">←</button>
+              <button type="button" id="bb-next" class="bb-page-btn" ${state.blackboard.pageIndex >= total - 1 || total === 0 ? "disabled" : ""} title="下一条">→</button>
             </div>
-            <div class="bb-quiz-mode-switch" role="group" aria-label="测验题型模式">
-              <button type="button" class="bb-mode-opt ${bbQuizMode === "choice" ? "active" : ""}" data-bb-quiz-mode="choice" title="仅英译中选择题">仅选择</button>
-              <button type="button" class="bb-mode-opt ${bbQuizMode === "mixed" ? "active" : ""}" data-bb-quiz-mode="mixed" title="选择题 + 看汉文默写英文混合">选 + 拼</button>
+            <div class="bb-mode-mini-wrap" id="bb-mode-mini-wrap">
+              <button type="button" id="bb-mode-mini-btn" class="bb-mode-mini-pill" title="点击切换测验题型与提示开关（自动记忆）">
+                <span id="bb-mode-mini-label">${getBlackboardQuizMode() === "choice" ? "⚡ 仅选择" : (getBlackboardQuizMode() === "spell" ? "✍️ 纯默写" : "⚡ 选+拼")}</span>
+                <span class="bb-mode-mini-caret">▾</span>
+              </button>
+              <div class="bb-mode-popover hidden" id="bb-mode-popover" role="dialog" aria-label="快捷测验模式设置">
+                <div class="bb-mode-pop-title">测验模式</div>
+                <div class="bb-mode-pop-seg">
+                  <button type="button" class="bb-mode-pop-opt ${getBlackboardQuizMode() === "choice" ? "active" : ""}" data-bb-pop-mode="choice">仅选择题</button>
+                  <button type="button" class="bb-mode-pop-opt ${getBlackboardQuizMode() === "mixed" ? "active" : ""}" data-bb-pop-mode="mixed">选+拼混合</button>
+                  <button type="button" class="bb-mode-pop-opt ${getBlackboardQuizMode() === "spell" ? "active" : ""}" data-bb-pop-mode="spell">纯英文默写</button>
+                </div>
+                <div class="bb-mode-pop-switches ${getBlackboardQuizMode() === "choice" ? "dimmed" : ""}" id="bb-mode-pop-switches">
+                  <label class="bb-mode-pop-sw-row">
+                    <span>首字母提示</span>
+                    <span class="bb-toggle-switch sm">
+                      <input type="checkbox" id="bb-pop-first-hint" ${getSpellFirstHintEnabled() ? "checked" : ""} />
+                      <span class="bb-toggle-track"></span>
+                    </span>
+                  </label>
+                  <label class="bb-mode-pop-sw-row">
+                    <span>长短语仅填关键词</span>
+                    <span class="bb-toggle-switch sm">
+                      <input type="checkbox" id="bb-pop-phrase-kw" ${getSpellPhraseKeywordOnly() ? "checked" : ""} />
+                      <span class="bb-toggle-track"></span>
+                    </span>
+                  </label>
+                </div>
+              </div>
             </div>
-            <button type="button" id="bb-start-quiz" class="bb-start-quiz-btn">开始本组测验 →</button>
+            <button type="button" id="bb-start-quiz" class="bb-start-quiz-btn bb-accent-cta" ${total === 0 ? "disabled" : ""}>开始本组测验 →</button>
           </div>
         </div>
       `;
@@ -3793,42 +4715,167 @@
       if (activeDir && typeof activeDir.scrollIntoView === "function") {
         activeDir.scrollIntoView({ behavior: "auto", block: "nearest" });
       }
-      if (typeof VoiceEngine.prewarm === "function") {
-        // Prewarm the first 12 words of the active chapter so both list clicks & full 12-question quiz play instantly
+      if (typeof VoiceEngine.prewarm === "function" && items.length > 0) {
         const batchWords = items.slice(0, 12).map((x) => x.word);
         if (cur?.example) batchWords.push(cur.example);
         VoiceEngine.prewarm(batchWords.filter(Boolean), state.settings.voice);
       }
 
-      // High-frequency word switching: zero-lag instant swap + auto-pronounce English word!
-      stageEl.querySelectorAll("[data-bb-dir-idx]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const nextIdx = Number(btn.dataset.bbDirIdx) || 0;
-          stopBlackboardLecture();
-          if (nextIdx === state.blackboard.pageIndex) {
-            // Clicking the already-selected word still replays its English pronunciation
-            const sameItem = items[nextIdx];
-            if (sameItem?.word) {
-              stopBlackboardSfx();
-              speakWithButtonFeedback(document.getElementById("bb-read-word"), sameItem.word);
-            }
-            return;
+      // Wire word selection (left list + expanded right 3-col cards)
+      const selectWordIdx = (nextIdx) => {
+        stopBlackboardLecture();
+        if (nextIdx === state.blackboard.pageIndex) {
+          const sameItem = items[nextIdx];
+          if (sameItem?.word) {
+            stopBlackboardSfx();
+            speakWithButtonFeedback(document.getElementById("bb-read-word"), sameItem.word);
           }
-          state.blackboard.pageIndex = nextIdx;
-          updateBlackboardDetailOnly(true, true);
+          return;
+        }
+        state.blackboard.pageIndex = nextIdx;
+        updateBlackboardDetailOnly(true, true);
+      };
+
+      stageEl.querySelectorAll("[data-bb-dir-idx]").forEach((btn) => {
+        btn.addEventListener("click", () => selectWordIdx(Number(btn.dataset.bbDirIdx) || 0));
+      });
+      stageEl.querySelectorAll("[data-bb-thumb-idx]").forEach((btn) => {
+        btn.addEventListener("click", () => selectWordIdx(Number(btn.dataset.bbThumbIdx) || 0));
+      });
+
+      // Right detail card mask toggle is wired exclusively inside wireBlackboardDetailEvents (no duplicate listeners!)
+
+      // Wire internal sub-tabs bar (batches / exam books / software / review sub-views)
+      stageEl.querySelectorAll("[data-bb-left-id]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const nextId = btn.dataset.bbLeftId;
+          if (nextId === activeLeftTabId && state.blackboard.view === "split") return;
+          stopBlackboardLecture();
+          state.blackboard.view = "split";
+          state.blackboard.quiz = null;
+          state.blackboard.pageIndex = 0;
+          state.blackboard.vocabPickerOpen = false;
+          if (track === "books") {
+            state.blackboard.vocabBook = nextId;
+            state.blackboard.vocabUnitIndex = 0;
+            await ensureBookLoaded(nextId);
+          } else if (track === "atlas") {
+            state.blackboard.book = nextId;
+            state.blackboard.section = "";
+            await ensureBookLoaded(nextId);
+          } else if (track === "review") {
+            state.blackboard.reviewSub = nextId;
+            state.blackboard.reviewCalOpen = false;
+          } else {
+            state.blackboard.section = nextId;
+          }
+          renderBlackboardClassroom(false, false);
         });
       });
 
-      stageEl.querySelectorAll(".bb-dir-list [data-bb-blur-toggle]").forEach((el) => {
-        el.addEventListener("click", (e) => {
-          if (!el.classList.contains("bb-zh-blurred")) return;
-          e.stopPropagation();
-          el.classList.toggle("revealed");
+      // Wire track-specific left-column controls
+      stageEl.querySelectorAll("[data-bb-learn-filter]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          stopBlackboardLecture();
+          const nextFilter = btn.dataset.bbLearnFilter || "all";
+          state.blackboard.learnFilterBook = nextFilter;
+          state.blackboard.section = "";
+          state.blackboard.pageIndex = 0;
+          if (nextFilter !== "all") await ensureBookLoaded(nextFilter);
+          renderBlackboardClassroom(false, false);
+        });
+      });
+
+      stageEl.querySelectorAll("[data-bb-review-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          stopBlackboardLecture();
+          state.blackboard.reviewFilterBook = btn.dataset.bbReviewFilter || "all";
+          state.blackboard.pageIndex = 0;
+          renderBlackboardClassroom(false, false);
+        });
+      });
+
+      document.getElementById("bb-unit-prev")?.addEventListener("click", () => {
+        if ((state.blackboard.vocabUnitIndex || 0) <= 0) return;
+        stopBlackboardLecture();
+        state.blackboard.vocabUnitIndex--;
+        state.blackboard.vocabPickerOpen = false;
+        state.blackboard.pageIndex = 0;
+        renderBlackboardClassroom(false, false);
+      });
+      document.getElementById("bb-unit-next")?.addEventListener("click", () => {
+        if ((state.blackboard.vocabUnitIndex || 0) >= (model.totalUnits || 1) - 1) return;
+        stopBlackboardLecture();
+        state.blackboard.vocabUnitIndex++;
+        state.blackboard.vocabPickerOpen = false;
+        state.blackboard.pageIndex = 0;
+        renderBlackboardClassroom(false, false);
+      });
+      document.getElementById("bb-unit-dropdown")?.addEventListener("click", () => {
+        state.blackboard.vocabPickerOpen = !state.blackboard.vocabPickerOpen;
+        renderBlackboardClassroom(false, false);
+      });
+      stageEl.querySelectorAll("[data-bb-unit-jump]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          stopBlackboardLecture();
+          state.blackboard.vocabUnitIndex = Number(btn.dataset.bbUnitJump) || 0;
+          state.blackboard.vocabPickerOpen = false;
+          state.blackboard.pageIndex = 0;
+          renderBlackboardClassroom(false, false);
+        });
+      });
+
+      stageEl.querySelectorAll("[data-bb-atlas-sec]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const nextSec = btn.dataset.bbAtlasSec;
+          if (nextSec === state.blackboard.section) return;
+          stopBlackboardLecture();
+          state.blackboard.section = nextSec;
+          state.blackboard.pageIndex = 0;
+          renderBlackboardClassroom(false, false);
+        });
+      });
+
+      stageEl.querySelectorAll("[data-bb-cal-pill]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          stopBlackboardLecture();
+          state.blackboard.reviewSelectedDate = btn.dataset.bbCalPill || "";
+          state.blackboard.pageIndex = 0;
+          renderBlackboardClassroom(false, false);
+        });
+      });
+      document.getElementById("bb-cal-toggle")?.addEventListener("click", () => {
+        state.blackboard.reviewCalOpen = !state.blackboard.reviewCalOpen;
+        renderBlackboardClassroom(false, false);
+      });
+      document.getElementById("bb-cal-prev")?.addEventListener("click", () => {
+        state.blackboard.reviewCalMonth--;
+        if (state.blackboard.reviewCalMonth < 0) {
+          state.blackboard.reviewCalMonth = 11;
+          state.blackboard.reviewCalYear--;
+        }
+        renderBlackboardClassroom(false, false);
+      });
+      document.getElementById("bb-cal-next")?.addEventListener("click", () => {
+        state.blackboard.reviewCalMonth++;
+        if (state.blackboard.reviewCalMonth > 11) {
+          state.blackboard.reviewCalMonth = 0;
+          state.blackboard.reviewCalYear++;
+        }
+        renderBlackboardClassroom(false, false);
+      });
+      stageEl.querySelectorAll("[data-bb-cal-day]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          stopBlackboardLecture();
+          state.blackboard.reviewSelectedDate = btn.dataset.bbCalDay || "";
+          state.blackboard.reviewCalOpen = false;
+          state.blackboard.pageIndex = 0;
+          renderBlackboardClassroom(false, false);
         });
       });
 
       const focusWrap = document.getElementById("bb-focus-wrap");
-      if (focusWrap) wireBlackboardDetailEvents(focusWrap, cur);
+      if (focusWrap && cur) wireBlackboardDetailEvents(focusWrap, cur);
 
       document.getElementById("bb-toggle-mask")?.addEventListener("click", () => {
         state.blackboard.maskZh = !state.blackboard.maskZh;
@@ -3846,22 +4893,118 @@
         state.blackboard.pageIndex++;
         updateBlackboardDetailOnly(true);
       });
-      stageEl.querySelectorAll("[data-bb-quiz-mode]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const nextMode = btn.dataset.bbQuizMode;
-          setBlackboardQuizMode(nextMode);
-          stageEl.querySelectorAll("[data-bb-quiz-mode]").forEach((b) => {
-            b.classList.toggle("active", b.dataset.bbQuizMode === nextMode);
-          });
+      // Wire "+ 再来一批" in 今日词单 (works both for 全部 and single filtered book like 托福)
+      document.getElementById("bb-add-batch-btn")?.addEventListener("click", async () => {
+        stopBlackboardLecture();
+        const batchSize = getDailyBatchSize();
+        const targetBook = model.activeFilterBook && model.activeFilterBook !== "all" ? model.activeFilterBook : "all";
+        if (targetBook !== "all") await ensureBookLoaded(targetBook);
+        const added = unlockExtraDailyWords(batchSize, targetBook);
+        if (added > 0) {
+          const nextBatchIdx = leftTabs.length;
+          state.blackboard.section = `batch_${nextBatchIdx}`;
+          state.blackboard.pageIndex = 0;
+        }
+        renderBlackboardClassroom(false, false);
+      });
+
+      // Wire inline "+ 添加/管理词书 / 图鉴" button & live bidirectional book toggle
+      document.getElementById("bb-manage-books-btn")?.addEventListener("click", () => {
+        state.blackboard.bookMgrOpen = !state.blackboard.bookMgrOpen;
+        state.blackboard.vocabPickerOpen = false;
+        renderBlackboardClassroom(false, false);
+      });
+      document.getElementById("bb-mgr-close")?.addEventListener("click", () => {
+        state.blackboard.bookMgrOpen = false;
+        renderBlackboardClassroom(false, false);
+      });
+      stageEl.querySelectorAll("[data-bb-mgr-book]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const id = btn.dataset.bbMgrBook;
+          if (!id) return;
+          const current = getEnabledBooks();
+          const has = current.includes(id);
+          let next;
+          if (has) {
+            if (current.length <= 1) {
+              document.getElementById("bb-mgr-warn")?.classList.remove("hidden");
+              return;
+            }
+            next = current.filter((x) => x !== id);
+          } else {
+            next = [...current, id];
+          }
+          state.settings.enabledBooks = next;
+          state.settings.dailyFocusBooks = [...next];
+          if (!next.includes(state.settings.quizPackId) && state.settings.quizPackId !== "all" && state.settings.quizPackId !== "weak") {
+            state.settings.quizPackId = next.length === 1 ? next[0] : "all";
+          }
+          if (!has) {
+            await ensureBookLoaded(id);
+            if (track === "books") {
+              state.blackboard.vocabBook = id;
+              state.blackboard.vocabUnitIndex = 0;
+            } else if (track === "atlas") {
+              state.blackboard.book = id;
+              state.blackboard.section = "";
+            }
+          } else {
+            unloadDisabledBuiltInPacks(next);
+          }
+          applyEnabledBooksVisibility();
+          rebuildUntaughtDailyQueue();
+          await HostBridge.rpc("saveSettings", state.settings);
+          renderBlackboardClassroom(false, false);
         });
       });
+
+      // Wire mini mode capsule popover + direct quiz launch (NO modal interruption!)
+      const modePopEl = document.getElementById("bb-mode-popover");
+      const modeMiniBtn = document.getElementById("bb-mode-mini-btn");
+      const modeMiniLabel = document.getElementById("bb-mode-mini-label");
+      const modePopSwitches = document.getElementById("bb-mode-pop-switches");
+      modeMiniBtn?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        modePopEl?.classList.toggle("hidden");
+      });
+      modePopEl?.addEventListener("click", (e) => e.stopPropagation());
+      stageEl.querySelectorAll("[data-bb-pop-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const nextMode = btn.dataset.bbPopMode || "mixed";
+          setBlackboardQuizMode(nextMode);
+          stageEl.querySelectorAll("[data-bb-pop-mode]").forEach((b) => {
+            b.classList.toggle("active", b.dataset.bbPopMode === nextMode);
+          });
+          if (modeMiniLabel) {
+            modeMiniLabel.textContent = nextMode === "choice" ? "⚡ 仅选择" : (nextMode === "spell" ? "✍️ 纯默写" : "⚡ 选+拼");
+          }
+          if (modePopSwitches) modePopSwitches.classList.toggle("dimmed", nextMode === "choice");
+          modePopEl?.classList.add("hidden");
+        });
+      });
+      document.getElementById("bb-pop-first-hint")?.addEventListener("change", (e) => {
+        setSpellFirstHintEnabled(!!e.target.checked);
+      });
+      document.getElementById("bb-pop-phrase-kw")?.addEventListener("change", (e) => {
+        setSpellPhraseKeywordOnly(!!e.target.checked);
+      });
+      if (window._bbModePopClose) {
+        document.removeEventListener("click", window._bbModePopClose);
+      }
+      window._bbModePopClose = () => {
+        document.getElementById("bb-mode-popover")?.classList.add("hidden");
+      };
+      document.addEventListener("click", window._bbModePopClose);
+
       document.getElementById("bb-start-quiz")?.addEventListener("click", () => {
+        if (!items.length) return;
+        modePopEl?.classList.add("hidden");
         stopBlackboardLecture();
         startBlackboardQuiz(items, bookId, allPool, false);
       });
     }
 
-    // High-frequency tab/section switching: instant zero-lag switch (no eraser!)
+    // High-frequency top tab switching: instant zero-lag switch (no eraser!)
     topTabsEl.querySelectorAll("[data-bb-track]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextTrack = btn.dataset.bbTrack;
@@ -3871,59 +5014,11 @@
         state.blackboard.view = "split";
         state.blackboard.quiz = null;
         state.blackboard.section = "";
+        state.blackboard.vocabPickerOpen = false;
+        state.blackboard.bookMgrOpen = false;
         state.blackboard.pageIndex = 0;
         renderBlackboardClassroom(false, false);
       });
-    });
-
-    leftTabsEl.querySelectorAll("[data-bb-sec]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const nextSec = btn.dataset.bbSec;
-        if (nextSec === state.blackboard.section && state.blackboard.view === "split") return;
-        stopBlackboardLecture();
-        state.blackboard.section = nextSec;
-        state.blackboard.view = "split";
-        state.blackboard.quiz = null;
-        state.blackboard.pageIndex = 0;
-        renderBlackboardClassroom(false, false);
-      });
-    });
-
-    topbarEl.querySelectorAll("[data-bb-book]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        stopBlackboardLecture();
-        const nextBook = btn.dataset.bbBook;
-        if (state.quizTrack === "books") {
-          state.blackboard.vocabBook = nextBook;
-          state.blackboard.vocabUnitPage = 0;
-        } else {
-          state.blackboard.book = nextBook;
-        }
-        state.blackboard.view = "split";
-        state.blackboard.quiz = null;
-        state.blackboard.section = "";
-        state.blackboard.pageIndex = 0;
-        await ensureBookLoaded(nextBook);
-        renderBlackboardClassroom(false, false);
-      });
-    });
-
-    document.getElementById("bb-unit-page-prev")?.addEventListener("click", () => {
-      if ((state.blackboard.vocabUnitPage || 0) <= 0) return;
-      stopBlackboardLecture();
-      state.blackboard.vocabUnitPage = (state.blackboard.vocabUnitPage || 0) - 1;
-      state.blackboard.section = "";
-      state.blackboard.pageIndex = 0;
-      renderBlackboardClassroom(false, false);
-    });
-
-    document.getElementById("bb-unit-page-next")?.addEventListener("click", () => {
-      if ((state.blackboard.vocabUnitPage || 0) >= totalUnitPages - 1) return;
-      stopBlackboardLecture();
-      state.blackboard.vocabUnitPage = (state.blackboard.vocabUnitPage || 0) + 1;
-      state.blackboard.section = "";
-      state.blackboard.pageIndex = 0;
-      renderBlackboardClassroom(false, false);
     });
 
     // Exit Quiz -> trigger Plan B 380ms eraser transition back to study sheet
@@ -3943,6 +5038,61 @@
       btn.title = nextMuted ? "开启黑板音效" : "静音黑板音效";
       btn.innerHTML = nextMuted ? BB_SFX_OFF_SVG : BB_SFX_ON_SVG;
     });
+
+    // Bidirectional drag: dragging Blackboard topbar moves BOTH Blackboard & Haru together smoothly (zero resize/flicker!)
+    if (!topbarEl.dataset.bbDragWired) {
+      topbarEl.dataset.bbDragWired = "1";
+      let bbDragging = false;
+      let startX = 0, startY = 0;
+      let baseBoardLeft = 0, baseBoardTop = 0;
+      let basePetX = 0, basePetY = 0;
+
+      topbarEl.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || e.target.closest("button, input, select")) return;
+        bbDragging = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        baseBoardLeft = state.blackboard.boardLeft ?? 0;
+        baseBoardTop = state.blackboard.boardTop ?? 0;
+        basePetX = state.petPos.x;
+        basePetY = state.petPos.y;
+        try { topbarEl.setPointerCapture(e.pointerId); } catch {}
+      });
+
+      topbarEl.addEventListener("pointermove", (e) => {
+        if (!bbDragging || !state.blackboard.active) return;
+        const activeScale = getActiveScale();
+        const { width: petW, height: petH } = getPetDimensions(activeScale);
+        const { dockW } = getDockMetrics(activeScale);
+        const workW = state.workArea.width || 1920;
+        const workH = state.workArea.height || 1032;
+        const bbW = state.blackboard.width || 760;
+        const bbH = state.blackboard.height || 500;
+
+        const rawDx = e.clientX - startX;
+        const rawDy = e.clientY - startY;
+        const groupMinX = Math.min(basePetX, baseBoardLeft);
+        const groupMaxX = Math.max(basePetX + petW + dockW, baseBoardLeft + bbW);
+        const groupMinY = Math.min(basePetY, baseBoardTop - 36);
+        const groupMaxY = Math.max(basePetY + petH, baseBoardTop + bbH);
+        const dx = Math.max(12 - groupMinX, Math.min((workW - 12) - groupMaxX, rawDx));
+        const dy = Math.max(8 - groupMinY, Math.min((workH - 12) - groupMaxY, rawDy));
+
+        state.blackboard.boardLeft = Math.round(baseBoardLeft + dx);
+        state.blackboard.boardTop = Math.round(baseBoardTop + dy);
+        state.petPos = { x: Math.round(basePetX + dx), y: Math.round(basePetY + dy) };
+        syncWindowBounds();
+      });
+
+      const endBbDrag = (e) => {
+        if (!bbDragging) return;
+        bbDragging = false;
+        try { topbarEl.releasePointerCapture(e.pointerId); } catch {}
+        HostBridge.reportHitRects();
+      };
+      topbarEl.addEventListener("pointerup", endBbDrag);
+      topbarEl.addEventListener("pointercancel", endBbDrag);
+    }
 
     document.getElementById("bb-shrink-btn")?.addEventListener("click", () => exitBlackboardMode(false));
     document.getElementById("bb-min-btn")?.addEventListener("click", () => {
@@ -3965,6 +5115,13 @@
     };
 
     if (bq.index >= bq.questions.length) {
+      if (!bq._finishedRecorded) {
+        bq._finishedRecorded = true;
+        state.stats.quizzesCompleted = (state.stats.quizzesCompleted || 0) + 1;
+        saveStats();
+        maybeCelebrateDailyGoal();
+        maybeAutoCloudSync();
+      }
       const acc = bq.initialCount > 0 ? Math.round((bq.correct / bq.initialCount) * 100) : 100;
       const uniqueMissed = [];
       const seenM = new Set();
@@ -4022,35 +5179,28 @@
       if (upcoming.length) VoiceEngine.prewarm(upcoming, state.settings.voice);
     }
 
-    // ==================== SPELL-ENGLISH QUESTION (看汉文默写英文) ====================
+    // ==================== SPELL-ENGLISH QUESTION (硬核全英文盲写默写) ====================
     if (cur._qType === "spell_en" && cur._spellInfo) {
       const info = cur._spellInfo;
-      if (!bq.revealedSet || bq.revealedSet.size === 0) {
-        bq.revealedSet = buildInitialRevealedSet(info.target);
-      }
-      const unrevealedCount = () => {
-        let cnt = 0;
-        for (let i = 0; i < info.target.length; i++) {
-          if (/[A-Za-z]/.test(info.target[i]) && !bq.revealedSet.has(i)) cnt++;
-        }
-        return cnt;
-      };
+      const showFirstHint = !!bq.firstHintEnabled;
 
-      const inputSlotHtml = info.isPhrase
+      const inputSlotHtml = info.isKeywordOnly
         ? `
           <div class="bb-spell-input-row">
             ${info.prefix ? `<span class="bb-spell-context">${escapeHtml(info.prefix)}</span>` : ""}
-            <input type="text" id="bb-spell-input" class="bb-spell-input bb-spell-input-inline" style="width:${Math.max(120, info.target.length * 17 + 34)}px" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="补全关键词..." />
+            <input type="text" id="bb-spell-input" class="bb-spell-input bb-spell-input-inline" style="width:${Math.max(130, info.target.length * 16 + 34)}px" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入关键词..." />
             ${info.suffix ? `<span class="bb-spell-context">${escapeHtml(info.suffix)}</span>` : ""}
             <button type="button" id="bb-spell-submit" class="bb-start-quiz-btn">提交 ↵</button>
           </div>
         `
         : `
           <div class="bb-spell-input-row">
-            <input type="text" id="bb-spell-input" class="bb-spell-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入英文拼写，按 Enter 提交..." />
+            <input type="text" id="bb-spell-input" class="bb-spell-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${info.isPhrase ? "独立盲写完整英文短语，按 Enter 提交..." : "独立盲写完整英文单词，按 Enter 提交..."}" />
             <button type="button" id="bb-spell-submit" class="bb-start-quiz-btn">提交 ↵</button>
           </div>
         `;
+
+      const firstHintText = formatFirstLetterHint(info.target);
 
       stageEl.innerHTML = `
         <div class="bb-quiz-stage bb-crisp-in">
@@ -4061,13 +5211,11 @@
               </div>
               <div class="bb-speak-actions">
                 <button type="button" id="bb-quiz-say" class="bb-lecture-pill">🔊 读音</button>
-                <button type="button" id="bb-spell-hint-btn" class="bb-ghost-btn" ${unrevealedCount() <= 1 ? "disabled" : ""} title="多显示 1 个字母提示">💡 提示 1 字母</button>
               </div>
             </div>
-            <div class="bb-spell-meta-row">
-              ${cur.phonetic ? `<span class="bb-quiz-sub">${escapeHtml(cur.phonetic)}</span>` : ""}
+            <div class="bb-spell-meta-row" id="bb-spell-meta-row">
               ${cur.shortcut ? `<kbd class="bb-keycap">${escapeHtml(cur.shortcut)}</kbd>` : ""}
-              <span class="bb-spell-hint-mask" id="bb-spell-hint-mask">${escapeHtml(formatSpellingMask(info.target, bq.revealedSet))}</span>
+              ${showFirstHint ? `<span class="bb-spell-first-hint" id="bb-spell-first-hint">首字母提示：${escapeHtml(firstHintText)}</span>` : `<span class="bb-spell-first-hint hidden" id="bb-spell-first-hint"></span>`}
             </div>
             ${cur.uiLocation ? `<div class="bb-focus-path">📍 ${escapeHtml(cur.uiLocation)}</div>` : ""}
           </div>
@@ -4075,8 +5223,8 @@
           <div class="bb-spell-box">
             ${inputSlotHtml}
             <div class="bb-spell-kbd-tip">
-              <span>${info.isPhrase ? "仅需拼写挖空的 1 个核心英文词（忽略大小写）" : "看中文默写英文单词（忽略大小写与前后空格）"}</span>
-              <span>Enter 提交 / 再按 Enter 下一题</span>
+              <span>${info.isKeywordOnly ? "补全挖空的关键词（忽略大小写与多余空格）" : "看中文释义独立盲写完整英文（忽略大小写与多余空格）"}</span>
+              <span>Enter 提交 / 答错可重输 1 次</span>
             </div>
           </div>
 
@@ -4091,8 +5239,7 @@
 
       const inputEl = document.getElementById("bb-spell-input");
       const submitBtn = document.getElementById("bb-spell-submit");
-      const hintBtn = document.getElementById("bb-spell-hint-btn");
-      const hintMaskEl = document.getElementById("bb-spell-hint-mask");
+      const firstHintEl = document.getElementById("bb-spell-first-hint");
       const fbEl = document.getElementById("bb-quiz-feedback");
 
       requestAnimationFrame(() => {
@@ -4104,42 +5251,28 @@
         inputEl?.focus();
       });
 
-      hintBtn?.addEventListener("click", () => {
-        if (bq.answered) return;
-        for (let i = 0; i < info.target.length; i++) {
-          if (/[A-Za-z]/.test(info.target[i]) && !bq.revealedSet.has(i)) {
-            bq.revealedSet.add(i);
-            break;
-          }
-        }
-        if (hintMaskEl) hintMaskEl.textContent = formatSpellingMask(info.target, bq.revealedSet);
-        if (unrevealedCount() <= 1) hintBtn.disabled = true;
-        inputEl?.focus();
-      });
-
       const submitSpelling = () => {
         if (bq.answered) {
           advanceToNextQuestion();
           return;
         }
-        bq.answered = true;
         markUserInteraction();
         recordActiveStudySeconds(25);
 
         const rawUser = String(inputEl?.value || "").trim();
-        const isCorrect = rawUser.toLowerCase() === info.target.toLowerCase();
+        const isCorrect = normalizeSpellAnswer(rawUser) === normalizeSpellAnswer(info.target);
         const now = Date.now();
         const prev = getWordProgress(cur.word);
 
-        if (inputEl) {
-          inputEl.readOnly = true;
-          inputEl.classList.add(isCorrect ? "bb-spell-correct" : "bb-spell-wrong");
-        }
-        if (submitBtn) submitBtn.disabled = true;
-        if (hintBtn) hintBtn.disabled = true;
-        if (hintMaskEl) hintMaskEl.textContent = info.target.split("").join(" ");
-
         if (isCorrect) {
+          bq.answered = true;
+          if (inputEl) {
+            inputEl.readOnly = true;
+            inputEl.classList.remove("bb-spell-wrong");
+            inputEl.classList.add("bb-spell-correct");
+          }
+          if (submitBtn) submitBtn.disabled = true;
+
           bq.correct++;
           state.stats.totalQuizCorrect++;
           const nextStreak = (prev?.streak || 0) + 1;
@@ -4147,56 +5280,108 @@
             status: nextStreak >= 3 ? "mastered" : "reviewing",
             streak: nextStreak,
             correctCount: (prev?.correctCount || 0) + 1,
+            wrongCount: cur._isRetry || state.quizTrack === "review" ? 0 : Math.max(0, (prev?.wrongCount || 0) - 1),
             nextReviewAt: now + (nextStreak >= 3 ? SRS_SEVEN_DAYS_MS : SRS_ONE_DAY_MS),
             lastReviewedAt: new Date().toISOString()
           });
+          const weakMatch = state.weakWords.find((w) => (w.word || "").toLowerCase() === (cur.word || "").toLowerCase());
+          if (weakMatch) {
+            weakMatch.correctCount = (weakMatch.correctCount || 0) + 1;
+            weakMatch.lastReviewedAt = new Date().toISOString();
+            if (nextStreak >= 3 || cur._isRetry || state.quizTrack === "review") weakMatch.mastered = true;
+            saveWeakWords();
+          }
           recordDailyStudyLog([cur], todayStr());
           saveVocabProgress();
+          saveStats();
           HaruPet.performAction(nextStreak >= 3 ? "cheer" : "nod");
 
           if (fbEl) {
             fbEl.classList.remove("hidden");
             fbEl.innerHTML = `
-              <span style="color:#6EE7B7;font-weight:700;">✓ 拼写正确！${escapeHtml(cur.word)} — ${escapeHtml(cur.meaning)}</span>
+              <span style="color:#6EE7B7;font-weight:700;">✓ ${bq.spellAttempts > 0 ? "重输正确！" : "盲写全对！"}${escapeHtml(cur.word)} — ${escapeHtml(cur.meaning)}</span>
               <button type="button" id="bb-quiz-next-btn" class="bb-start-quiz-btn">下一题 ↵</button>
             `;
             document.getElementById("bb-quiz-next-btn")?.addEventListener("click", advanceToNextQuestion);
           }
-        } else {
-          bq.missed.push(cur);
-          state.stats.totalQuizWrong++;
-          upsertWordProgress(cur, {
-            status: "learning",
-            streak: 0,
-            wrongCount: (prev?.wrongCount || 0) + 1,
-            nextReviewAt: now + SRS_TEN_MIN_MS,
-            lastReviewedAt: new Date().toISOString()
-          });
-          addOrUpdateWeakWord({ ...cur, source: "blackboard_spell" });
-          saveVocabProgress();
-          saveWeakWords();
-          const isStrict = state.settings?.correctionStyle === "strict";
-          HaruPet.performAction(isStrict ? "strictWarn" : "shake");
+          return;
+        }
 
+        // First wrong attempt: show red diff + gently reveal first letter + grant 1 retry chance!
+        if ((bq.spellAttempts || 0) === 0) {
+          bq.spellAttempts = 1;
+          const isStrict = state.settings?.correctionStyle === "strict";
+          if (firstHintEl) {
+            firstHintEl.textContent = `首字母提示：${firstHintText}`;
+            firstHintEl.classList.remove("hidden");
+          }
+          if (inputEl) {
+            inputEl.classList.add("bb-spell-wrong");
+            inputEl.focus();
+            inputEl.select();
+          }
+          HaruPet.performAction(isStrict ? "strictWarn" : "shake");
           if (fbEl) {
             fbEl.classList.remove("hidden");
             fbEl.innerHTML = `
               <div class="bb-spell-diff-panel">
                 <div class="bb-diff-row">
-                  <span class="bb-diff-label">你的输入：</span>
+                  <span class="bb-diff-label">${isStrict ? "拼写错误：" : "差一点点："}</span>
                   <span class="bb-diff-letters">${buildSpellingDiffHtml(rawUser, info.target)}</span>
                 </div>
-                <div class="bb-diff-row">
-                  <span class="bb-diff-label">正确拼写：</span>
-                  <span class="bb-diff-ans">${escapeHtml(info.isPhrase ? `${info.prefix ? info.prefix + " " : ""}${info.target}${info.suffix ? " " + info.suffix : ""}` : info.target)}</span>
+                <div class="bb-diff-row" style="color:${isStrict ? "#FDA4AF" : "#FDE68A"};font-size:12.5px;">
+                  ${isStrict
+                    ? `⚠️ 严格纠错：请立刻核对红字错误位置，已亮出首字母（${escapeHtml(firstHintText)}），再重输 1 次纠正！`
+                    : `💡 没关系，已为你亮出首字母提示（${escapeHtml(firstHintText)}），再重输 1 次吧 ✨`}
                 </div>
               </div>
-              <button type="button" id="bb-quiz-next-btn" class="bb-start-quiz-btn">下一题 ↵</button>
             `;
-            document.getElementById("bb-quiz-next-btn")?.addEventListener("click", advanceToNextQuestion);
           }
+          return;
         }
+
+        // Second wrong attempt: finalize question, reveal full answer & record to weak words
+        bq.answered = true;
+        if (inputEl) {
+          inputEl.readOnly = true;
+          inputEl.classList.add("bb-spell-wrong");
+        }
+        if (submitBtn) submitBtn.disabled = true;
+
+        bq.missed.push(cur);
+        state.stats.totalQuizWrong++;
+        upsertWordProgress(cur, {
+          status: "learning",
+          streak: 0,
+          wrongCount: (prev?.wrongCount || 0) + 1,
+          nextReviewAt: now + SRS_TEN_MIN_MS,
+          lastReviewedAt: new Date().toISOString()
+        });
+        addOrUpdateWeakWord({ ...cur, source: "blackboard_spell" });
+        saveVocabProgress();
+        saveWeakWords();
         saveStats();
+        const isStrict = state.settings?.correctionStyle === "strict";
+        HaruPet.performAction(isStrict ? "strictWarn" : "shake");
+
+        if (fbEl) {
+          fbEl.classList.remove("hidden");
+          fbEl.innerHTML = `
+            <div class="bb-spell-diff-panel">
+              ${isStrict ? `<div class="bb-diff-row" style="color:#FDA4AF;font-weight:700;font-size:12.5px;">⚠️ 拼写有误，已加入专攻错题本</div>` : `<div class="bb-diff-row" style="color:#FDE68A;font-size:12.5px;">✨ 没关系，记住正确拼写下次一定过关！</div>`}
+              <div class="bb-diff-row">
+                <span class="bb-diff-label">你的输入：</span>
+                <span class="bb-diff-letters">${buildSpellingDiffHtml(rawUser, info.target)}</span>
+              </div>
+              <div class="bb-diff-row">
+                <span class="bb-diff-label">正确拼写：</span>
+                <span class="bb-diff-ans">${escapeHtml(info.isKeywordOnly ? `${info.prefix ? info.prefix + " " : ""}${info.target}${info.suffix ? " " + info.suffix : ""}` : info.target)}</span>
+              </div>
+            </div>
+            <button type="button" id="bb-quiz-next-btn" class="bb-start-quiz-btn bb-amber-cta">下一题 ↵</button>
+          `;
+          document.getElementById("bb-quiz-next-btn")?.addEventListener("click", advanceToNextQuestion);
+        }
       };
 
       submitBtn?.addEventListener("click", submitSpelling);
@@ -4286,11 +5471,20 @@
             status: nextStreak >= 3 ? "mastered" : "reviewing",
             streak: nextStreak,
             correctCount: (prev?.correctCount || 0) + 1,
+            wrongCount: cur._isRetry || state.quizTrack === "review" ? 0 : Math.max(0, (prev?.wrongCount || 0) - 1),
             nextReviewAt: now + (nextStreak >= 3 ? SRS_SEVEN_DAYS_MS : SRS_ONE_DAY_MS),
             lastReviewedAt: new Date().toISOString()
           });
+          const weakMatch = state.weakWords.find((w) => (w.word || "").toLowerCase() === (cur.word || "").toLowerCase());
+          if (weakMatch) {
+            weakMatch.correctCount = (weakMatch.correctCount || 0) + 1;
+            weakMatch.lastReviewedAt = new Date().toISOString();
+            if (nextStreak >= 3 || cur._isRetry || state.quizTrack === "review") weakMatch.mastered = true;
+            saveWeakWords();
+          }
           recordDailyStudyLog([cur], todayStr());
           saveVocabProgress();
+          saveStats();
           HaruPet.performAction(nextStreak >= 3 ? "cheer" : "nod");
 
           if (fbEl) {
@@ -4313,14 +5507,15 @@
           addOrUpdateWeakWord({ ...cur, source: "blackboard_quiz" });
           saveVocabProgress();
           saveWeakWords();
+          saveStats();
           const isStrict = state.settings?.correctionStyle === "strict";
           HaruPet.performAction(isStrict ? "strictWarn" : "shake");
 
           if (fbEl) {
             fbEl.classList.remove("hidden");
             fbEl.innerHTML = `
-              <span>${isStrict ? "⚠️ 严格纠错：" : "💡 正确答案："}<strong>${escapeHtml(cur.word)}</strong> — ${escapeHtml(correctAns)}</span>
-              <button type="button" id="bb-quiz-next-btn" class="bb-start-quiz-btn">下一题 →</button>
+              <span>${isStrict ? "⚠️ 严格纠错：回答有误，已加入专攻错题本！正确：" : "💡 没关系，记住这个意思："}<strong>${escapeHtml(cur.word)}</strong> — ${escapeHtml(correctAns)}</span>
+              <button type="button" id="bb-quiz-next-btn" class="bb-start-quiz-btn bb-amber-cta">下一题 →</button>
             `;
             document.getElementById("bb-quiz-next-btn")?.addEventListener("click", advanceToNextQuestion);
           }
@@ -4799,6 +5994,11 @@
   }
 
   function renderReviewHub(activeBook) {
+    if (state.blackboard?.active) {
+      syncQuizModeTabs("review");
+      renderBlackboardClassroom(false, false);
+      return;
+    }
     const body = document.getElementById("quiz-body");
     const prog = document.getElementById("quiz-progress-text");
     const titleEl = document.getElementById("quiz-card-title");
@@ -5008,6 +6208,17 @@
     applyEnabledBooksVisibility();
     const activeBook = syncQuizBookButtons(bookOverride);
     syncQuizModeTabs("review");
+    if (state.blackboard?.active) {
+      if (subModeOverride === "mistakes" || subModeOverride === "calendar") {
+        state.blackboard.reviewSub = subModeOverride;
+      }
+      state.blackboard.view = "split";
+      state.blackboard.quiz = null;
+      state.blackboard.pageIndex = 0;
+      document.getElementById("quiz-panel")?.classList.add("blackboard-mode");
+      renderBlackboardClassroom(false, false);
+      return;
+    }
 
     if (subModeOverride === "mistakes" || subModeOverride === "calendar") {
       reviewUiState.subMode = subModeOverride;
@@ -5037,6 +6248,21 @@
     applyEnabledBooksVisibility();
 
     const activeBook = syncQuizBookButtons(bookOverride);
+    if (state.blackboard?.active) {
+      // Never revert to legacy white-card list while Blackboard mode is active!
+      if (weakOnly) {
+        syncQuizModeTabs("review");
+        state.blackboard.reviewSub = "mistakes";
+      } else {
+        syncQuizModeTabs("learn");
+      }
+      state.blackboard.view = "split";
+      state.blackboard.quiz = null;
+      state.blackboard.pageIndex = 0;
+      document.getElementById("quiz-panel")?.classList.add("blackboard-mode");
+      renderBlackboardClassroom(false, false);
+      return;
+    }
     if (weakOnly) {
       startReviewMode(activeBook, true);
       return;
@@ -5162,6 +6388,10 @@
   }
 
   function renderWordListStage() {
+    if (state.blackboard?.active) {
+      renderBlackboardClassroom(false, false);
+      return;
+    }
     const q = state.quiz;
     const body = document.getElementById("quiz-body");
     const prog = document.getElementById("quiz-progress-text");
@@ -5647,7 +6877,9 @@
       });
     }
 
+    const activeQuiz = state.quiz;
     setTimeout(() => {
+      if (state.quiz !== activeQuiz || !state.quiz) return;
       state.quiz.index++;
       renderQuizQuestion();
     }, isCorrect ? 900 : 1900);
@@ -5926,8 +7158,8 @@
     renderedCount: 0,
   };
 
-  function selectVocabBook(bookId) {
-    const valid = ["daily", "all", "weak", "toefl", "blender", "antigravity", "dev_compiler"].includes(bookId) ? bookId : "daily";
+  async function selectVocabBook(bookId) {
+    const valid = ["daily", "all", "weak", ...ALL_BUILTIN_BOOKS].includes(bookId) ? bookId : "daily";
     vocabView.book = valid;
     document.querySelectorAll("[data-vocab-book]").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.vocabBook === valid);
@@ -5945,15 +7177,20 @@
     // Pre-select matching target in quick JSON importer AND default quiz pack to current selected book
     const targetSel = document.getElementById("quick-import-target");
     if (targetSel && ALL_BUILTIN_BOOKS.includes(valid)) {
-      targetSel.value = valid;
+      if (Array.from(targetSel.options).some((o) => o.value === valid)) {
+        targetSel.value = valid;
+      }
       document.getElementById("quick-import-name")?.classList.add("hidden");
     }
-    if (["toefl", "blender", "antigravity", "dev_compiler", "weak"].includes(valid) && state.settings && state.settings.quizPackId !== valid) {
+    if ([...ALL_BUILTIN_BOOKS, "weak"].includes(valid) && state.settings && state.settings.quizPackId !== valid) {
       state.settings.quizPackId = valid;
       syncQuizBookButtons(valid);
       const quizPackSel = document.getElementById("set-quiz-pack");
-      if (quizPackSel) quizPackSel.value = valid;
+      if (quizPackSel && Array.from(quizPackSel.options).some((o) => o.value === valid)) quizPackSel.value = valid;
       HostBridge.rpc("saveSettings", state.settings);
+    }
+    if (ALL_BUILTIN_BOOKS.includes(valid)) {
+      await ensureBookLoaded(valid);
     }
     // Ensure we are on the browse view when clicking a book pill
     switchWordsTab("weak");
@@ -7660,6 +8897,22 @@
     if (titleEl && pageTitle) titleEl.textContent = pageTitle;
     const contentEl = document.querySelector("#settings-modal .cv-content");
     if (contentEl) contentEl.scrollTop = 0;
+    if (target === "words") {
+      requestAnimationFrame(async () => {
+        renderWeakWordsList();
+        renderKnowledgePacksList();
+        const enabled = getEnabledBooks();
+        const needLoad = enabled.some((id) => {
+          const p = (state.knowledgePacks || []).find((x) => normalizeBookId(x.id || x.bookId) === id);
+          return !p || p.lazyUnloaded || !Array.isArray(p.entries) || p.entries.length === 0;
+        });
+        if (needLoad) {
+          await ensureBooksLoaded(enabled);
+          renderKnowledgePacksList();
+          renderWeakWordsList();
+        }
+      });
+    }
 
     if (target === "words") {
       renderKnowledgePacksList();
@@ -7889,7 +9142,7 @@
         return;
       }
       if (e.key === "Backspace" || e.key === "Delete") {
-        state.settings.hotkeys = state.settings.hotkeys || { talk: "Alt+T", quiz: "Alt+Q", togglePet: "Alt+H" };
+        state.settings.hotkeys = state.settings.hotkeys || { talk: "Alt+T", quiz: "Alt+Q", review: "Alt+R", scanUi: "Alt+S", togglePet: "Alt+H" };
         state.settings.hotkeys[recordingHotkeyKey] = "";
         recordingHotkeyKey = null;
         document.querySelectorAll(".hotkey-cap").forEach((b) => b.classList.remove("recording"));
@@ -7909,7 +9162,7 @@
       else if (e.code && e.code.startsWith("Digit")) mainKey = e.code.slice(5);
       else if (e.code === "Space") mainKey = "Space";
       parts.push(mainKey);
-      state.settings.hotkeys = state.settings.hotkeys || { talk: "Alt+T", quiz: "Alt+Q", togglePet: "Alt+H" };
+      state.settings.hotkeys = state.settings.hotkeys || { talk: "Alt+T", quiz: "Alt+Q", review: "Alt+R", scanUi: "Alt+S", togglePet: "Alt+H" };
       state.settings.hotkeys[recordingHotkeyKey] = parts.join("+");
       recordingHotkeyKey = null;
       document.querySelectorAll(".hotkey-cap").forEach((b) => b.classList.remove("recording"));
@@ -7920,7 +9173,7 @@
     document.getElementById("btn-reset-hotkeys")?.addEventListener("click", () => {
       recordingHotkeyKey = null;
       document.querySelectorAll(".hotkey-cap").forEach((b) => b.classList.remove("recording"));
-      state.settings.hotkeys = { talk: "Alt+T", quiz: "Alt+Q", togglePet: "Alt+H" };
+      state.settings.hotkeys = { talk: "Alt+T", quiz: "Alt+Q", review: "Alt+R", scanUi: "Alt+S", togglePet: "Alt+H" };
       populateHotkeysUI();
       autoSaveSettings();
     });
@@ -7941,6 +9194,7 @@
         document.querySelectorAll("[data-correction-style]").forEach((b) => b.classList.toggle("active", b === btn));
         const hint = document.getElementById("hint-correction-style");
         if (hint) hint.textContent = CORRECTION_HINTS[style] || CORRECTION_HINTS.gentle;
+        HostBridge.petAction(style === "strict" ? "strictWarn" : "wave");
         autoSaveSettings();
       });
     });
@@ -8667,6 +9921,9 @@
         enterVoiceCall();
         break;
       case "openActions": toggleFloatingPanel("actions", true); break;
+      case "openBlackboard":
+        openBlackboardDirectly();
+        break;
       case "startQuiz": startWordQuiz(false); break;
       case "startReviewMode": startReviewMode(); break;
       case "startQuizWeak": startWordQuiz(true); break;
@@ -8701,18 +9958,62 @@
     }
   }
 
+  function syncContextMenuState() {
+    const progEl = document.getElementById("ctx-progress-label");
+    if (progEl) {
+      const st = getDailyProgressStats("all");
+      progEl.textContent = `HaruMate · 今日 ${st.taughtToday}/${st.goal}`;
+    }
+    const s = state.settings || defaultSettings();
+    document.getElementById("ctx-q-topmost")?.classList.toggle("active", s.alwaysOnTop !== false);
+    document.getElementById("ctx-q-lock")?.classList.toggle("active", !!s.lockPosition);
+    const soundOn = s.autoSpeak !== false && !isBlackboardSfxMuted();
+    document.getElementById("ctx-q-sound")?.classList.toggle("active", soundOn);
+  }
+
   function setupContextMenu() {
     const menu = document.getElementById("pet-context-menu");
+    if (!menu) return;
+    menu.querySelectorAll("[data-ctx-toggle]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const kind = btn.dataset.ctxToggle;
+        if (kind === "topmost") {
+          state.settings.alwaysOnTop = !state.settings.alwaysOnTop;
+          HostBridge.rpc("saveSettings", state.settings);
+        } else if (kind === "lock") {
+          state.settings.lockPosition = !state.settings.lockPosition;
+          HostBridge.rpc("saveSettings", state.settings);
+        } else if (kind === "sound") {
+          const nextOn = !(state.settings.autoSpeak !== false && !isBlackboardSfxMuted());
+          state.settings.autoSpeak = nextOn;
+          setBlackboardSfxMuted(!nextOn);
+          HostBridge.rpc("saveSettings", state.settings);
+        }
+        syncContextMenuState();
+      });
+    });
+
     menu.querySelectorAll("button[data-ctx]").forEach((btn) => {
       btn.addEventListener("click", () => {
         hideContextMenu();
         const act = btn.dataset.ctx;
-        if (act === "chat") toggleFloatingPanel("chat", true);
-        else if (act === "actions") toggleFloatingPanel("actions", true);
-        else if (act === "quiz") startWordQuiz(false);
-        else if (act === "words") HostBridge.openSettings("words", "weak");
-        else if (act === "settings") HostBridge.openSettings("overview", null);
-        else if (act === "hide") HostBridge.rpc("toggleHidePet");
+        if (act === "quiz") startWordQuiz(false);
+        else if (act === "chat") {
+          setChatMode("chat");
+          toggleFloatingPanel("chat", true);
+        } else if (act === "blackboard") {
+          openBlackboardDirectly();
+        } else if (act === "review") {
+          startReviewMode();
+        } else if (act === "scan") {
+          toggleFloatingPanel("chat", true);
+          setChatMode("scan");
+        } else if (act === "settings") {
+          HostBridge.openSettings("overview", null);
+        } else if (act === "hide") {
+          HostBridge.rpc("toggleHidePet");
+        }
       });
     });
     document.addEventListener("click", (e) => {
@@ -8722,10 +10023,15 @@
 
   function showContextMenu(x, y) {
     const menu = document.getElementById("pet-context-menu");
-    const deskX = Math.max(8, Math.min(state.winBounds.x + x, state.workArea.width - 215));
-    const deskY = Math.max(8, Math.min(state.winBounds.y + y, state.workArea.height - 235));
-    state.ctxDeskPos = { x: deskX, y: deskY };
+    if (!menu) return;
+    syncContextMenuState();
     menu.classList.remove("hidden");
+    const mw = menu.offsetWidth || 256;
+    const mh = menu.offsetHeight || 356;
+    const rawDeskX = state.winBounds.x + x;
+    const rawDeskY = state.winBounds.y + y;
+    const c = clampPopupToWorkArea(rawDeskX, rawDeskY, mw, mh, POPUP_SAFE_MARGIN);
+    state.ctxDeskPos = { x: c.left, y: c.top };
     syncWindowBounds();
   }
 
@@ -8778,10 +10084,11 @@
   const obState = {
     step: 1,
     theme: "light",
-    accent: "blue",
-    books: [],
+    accent: "amber",
+    books: ["toefl"],
     dailyGoal: 5,
-    voice: "en-GB-SoniaNeural",
+    correctionStyle: "gentle",
+    voice: "en-US-AvaMultilingualNeural",
     haruApp: null,
     haruModel: null,
     haruLoading: false
@@ -8853,14 +10160,23 @@
     const prevBtn = document.getElementById("btn-ob-prev");
     const nextBtn = document.getElementById("btn-ob-next");
     if (prevBtn) prevBtn.classList.toggle("hidden", step <= 1);
-    if (nextBtn) nextBtn.textContent = step < 3 ? "下一步 →" : "完成 · 召唤 Haru";
+    if (nextBtn) {
+      nextBtn.textContent = step < 3 ? "下一步 →" : "开始学习之旅 ✨";
+      nextBtn.classList.toggle("ob-amber-final", step === 3);
+    }
 
     const dlg = OB_STEP_DIALOGUES[step] || OB_STEP_DIALOGUES[1];
     const enEl = document.getElementById("ob-bubble-en");
     const zhEl = document.getElementById("ob-bubble-zh");
-    if (enEl) enEl.textContent = dlg.en;
-    if (zhEl) zhEl.textContent = dlg.zh;
-    triggerObHaruExpression(dlg.expr);
+    if (step === 3 && obState.correctionStyle === "strict") {
+      if (enEl) enEl.textContent = "Strict coaching mode ready! Let's sharpen every sentence.";
+      if (zhEl) zhEl.textContent = "严格纠错已就绪！我会逐句帮你揪出语法与用词漏洞。";
+      triggerObHaruExpression("f07");
+    } else {
+      if (enEl) enEl.textContent = dlg.en;
+      if (zhEl) zhEl.textContent = dlg.zh;
+      triggerObHaruExpression(dlg.expr);
+    }
 
     // Sync controls to obState
     document.querySelectorAll("[data-ob-theme]").forEach((b) => {
@@ -8871,6 +10187,9 @@
     });
     document.querySelectorAll("[data-ob-goal]").forEach((b) => {
       b.classList.toggle("active", Number(b.dataset.obGoal) === obState.dailyGoal);
+    });
+    document.querySelectorAll("[data-ob-style]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.obStyle === obState.correctionStyle);
     });
     document.querySelectorAll("[data-ob-voice]").forEach((b) => {
       b.classList.toggle("active", b.dataset.obVoice === obState.voice);
@@ -8898,13 +10217,14 @@
   }
 
   function openOnboardingView() {
-    // Always start fresh from clean initial state (never echo previous personalization!)
+    // Always start fresh from clean initial state
     obState.step = 1;
     obState.theme = "light";
-    obState.accent = "blue";
-    obState.books = [];
+    obState.accent = "amber";
+    obState.books = ["toefl"];
     obState.dailyGoal = 5;
-    obState.voice = "en-GB-SoniaNeural";
+    obState.correctionStyle = "gentle";
+    obState.voice = "en-US-AvaMultilingualNeural";
 
     document.getElementById("ob-book-error")?.classList.add("hidden");
     document.getElementById("settings-modal")?.classList.add("hidden");
@@ -8928,17 +10248,18 @@
     if (useSkipDefaults) {
       // Safe fallback defaults when skipping onboarding (never leave books empty!)
       s.uiTheme = "light";
-      s.uiBorderColor = "blue";
+      s.uiBorderColor = "amber";
       s.enabledBooks = ["toefl"];
       s.dailyFocusBooks = ["toefl"];
       s.quizPackId = "toefl";
       s.dailyNewWordsGoal = 5;
+      s.correctionStyle = "gentle";
       s.alwaysOnTop = true;
       s.fullscreenDnd = true;
       s.launchAtStartup = true;
       if (!s.voice) s.voice = defaultSettings().voice;
       s.voice.ttsProvider = "edge";
-      s.voice.edgeVoice = "en-GB-SoniaNeural";
+      s.voice.edgeVoice = "en-US-AvaMultilingualNeural";
     } else {
       const books = obState.books.length > 0 ? [...obState.books] : ["toefl"];
       s.uiTheme = obState.theme;
@@ -8947,6 +10268,7 @@
       s.dailyFocusBooks = [...books];
       s.quizPackId = books[0];
       s.dailyNewWordsGoal = obState.dailyGoal;
+      s.correctionStyle = obState.correctionStyle === "strict" ? "strict" : "gentle";
       s.alwaysOnTop = true;
       s.fullscreenDnd = true;
       s.launchAtStartup = true;
@@ -9017,18 +10339,25 @@
       });
     });
 
-    // Step 3: Voice selection & greeting preview
+    // Step 3: Teaching style, voice selection & greeting preview
+    document.querySelectorAll("[data-ob-style]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        obState.correctionStyle = btn.dataset.obStyle === "strict" ? "strict" : "gentle";
+        renderOnboardingStep();
+      });
+    });
+
     document.querySelectorAll("[data-ob-voice]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        obState.voice = btn.dataset.obVoice || "en-GB-SoniaNeural";
+        obState.voice = btn.dataset.obVoice || "en-US-AvaMultilingualNeural";
         renderOnboardingStep();
       });
     });
 
     document.getElementById("btn-ob-preview-voice")?.addEventListener("click", async () => {
       const btn = document.getElementById("btn-ob-preview-voice");
-      if (btn) btn.innerHTML = "<span>🔊 正在播报问候...</span>";
-      triggerObHaruExpression("f06");
+      if (btn) btn.innerHTML = "<span>🔊 播报中...</span>";
+      triggerObHaruExpression(obState.correctionStyle === "strict" ? "f07" : "f06");
       const cfg = {
         ...(state.settings?.voice || defaultSettings().voice),
         ttsProvider: "edge",
@@ -9036,11 +10365,11 @@
         speechRate: 1.0,
         speechPitch: 1.0
       };
-      const greeting = OB_GREETINGS[obState.voice] || OB_GREETINGS["en-GB-SoniaNeural"];
+      const greeting = OB_GREETINGS[obState.voice] || OB_GREETINGS["en-US-AvaMultilingualNeural"];
       try {
         await VoiceEngine.speak(greeting, cfg);
       } finally {
-        if (btn) btn.innerHTML = "<span>🔊 试听问候</span>";
+        if (btn) btn.innerHTML = "<span>🔊 试听</span>";
       }
     });
 

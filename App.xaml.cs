@@ -6,6 +6,7 @@ namespace HaruEnglishPet;
 public partial class App : System.Windows.Application
 {
     private Mutex? _singleInstanceMutex;
+    private bool _ownsMutex;
     private MainWindow? _mainWindow;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -14,6 +15,7 @@ public partial class App : System.Windows.Application
         Environment.SetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "0");
 
         _singleInstanceMutex = new Mutex(true, "Global\\HaruEnglishPet_SingleInstance_v1", out bool createdNew);
+        _ownsMutex = createdNew;
         if (!createdNew)
         {
             System.Windows.MessageBox.Show(
@@ -33,7 +35,11 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         _mainWindow?.CleanupTray();
-        _singleInstanceMutex?.ReleaseMutex();
+        if (_ownsMutex)
+        {
+            try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
+            _ownsMutex = false;
+        }
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);
     }

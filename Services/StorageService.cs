@@ -36,6 +36,26 @@ public class StorageService
         EnsureBuiltInVocabBooks();
     }
 
+    private readonly object _ioLock = new();
+
+    private string ReadFileLocked(string path)
+    {
+        lock (_ioLock)
+        {
+            return File.ReadAllText(path);
+        }
+    }
+
+    private void WriteAtomicLocked(string path, string content)
+    {
+        lock (_ioLock)
+        {
+            var tmp = $"{path}.{Environment.CurrentManagedThreadId}.tmp";
+            File.WriteAllText(tmp, content);
+            File.Move(tmp, path, overwrite: true);
+        }
+    }
+
     public AppSettings LoadSettings()
     {
         if (!File.Exists(SettingsPath))
@@ -46,7 +66,7 @@ public class StorageService
         }
         try
         {
-            var json = File.ReadAllText(SettingsPath);
+            var json = ReadFileLocked(SettingsPath);
             return JsonSerializer.Deserialize<AppSettings>(json, JsonOptions)
                 ?? new AppSettings { VocabVersion = CurrentVocabVersion };
         }
@@ -60,7 +80,7 @@ public class StorageService
     {
         if (settings.VocabVersion < CurrentVocabVersion)
             settings.VocabVersion = CurrentVocabVersion;
-        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(settings, JsonOptions));
+        WriteAtomicLocked(SettingsPath, JsonSerializer.Serialize(settings, JsonOptions));
     }
 
     public List<WeakWord> LoadWeakWords()
@@ -68,7 +88,7 @@ public class StorageService
         if (!File.Exists(WeakWordsPath)) return new List<WeakWord>();
         try
         {
-            var json = File.ReadAllText(WeakWordsPath);
+            var json = ReadFileLocked(WeakWordsPath);
             return JsonSerializer.Deserialize<List<WeakWord>>(json, JsonOptions) ?? new List<WeakWord>();
         }
         catch
@@ -79,7 +99,7 @@ public class StorageService
 
     public void SaveWeakWords(List<WeakWord> words)
     {
-        File.WriteAllText(WeakWordsPath, JsonSerializer.Serialize(words, JsonOptions));
+        WriteAtomicLocked(WeakWordsPath, JsonSerializer.Serialize(words, JsonOptions));
     }
 
     public StudyStats LoadStats()
@@ -92,7 +112,7 @@ public class StorageService
         }
         try
         {
-            var json = File.ReadAllText(StatsPath);
+            var json = ReadFileLocked(StatsPath);
             var stats = JsonSerializer.Deserialize<StudyStats>(json, JsonOptions) ?? new StudyStats();
             var today = DateTime.Now.ToString("yyyy-MM-dd");
             if (stats.TodayDate != today)
@@ -111,7 +131,7 @@ public class StorageService
 
     public void SaveStats(StudyStats stats)
     {
-        File.WriteAllText(StatsPath, JsonSerializer.Serialize(stats, JsonOptions));
+        WriteAtomicLocked(StatsPath, JsonSerializer.Serialize(stats, JsonOptions));
     }
 
     public VocabProgressStore LoadVocabProgress()
@@ -122,10 +142,23 @@ public class StorageService
         }
         try
         {
-            var json = File.ReadAllText(VocabProgressPath);
+            var json = ReadFileLocked(VocabProgressPath);
             var store = JsonSerializer.Deserialize<VocabProgressStore>(json, JsonOptions) ?? new VocabProgressStore();
             store.DailyQueue ??= new List<string>();
-            store.Items ??= new Dictionary<string, WordProgress>(StringComparer.OrdinalIgnoreCase);
+            var itemsCi = new Dictionary<string, WordProgress>(StringComparer.OrdinalIgnoreCase);
+            if (store.Items != null)
+            {
+                foreach (var kv in store.Items)
+                    itemsCi[kv.Key] = kv.Value;
+            }
+            store.Items = itemsCi;
+            var logsCi = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            if (store.DailyStudyLogs != null)
+            {
+                foreach (var kv in store.DailyStudyLogs)
+                    logsCi[kv.Key] = kv.Value;
+            }
+            store.DailyStudyLogs = logsCi;
             return store;
         }
         catch
@@ -138,7 +171,8 @@ public class StorageService
     {
         store.DailyQueue ??= new List<string>();
         store.Items ??= new Dictionary<string, WordProgress>(StringComparer.OrdinalIgnoreCase);
-        File.WriteAllText(VocabProgressPath, JsonSerializer.Serialize(store, JsonOptions));
+        store.DailyStudyLogs ??= new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        WriteAtomicLocked(VocabProgressPath, JsonSerializer.Serialize(store, JsonOptions));
     }
 
     private sealed record BuiltInBookMeta(
@@ -193,6 +227,63 @@ public class StorageService
                 // Skip invalid files gracefully
             }
         }
+        return SortPacks(packs);
+    }
+
+    /// <summary>
+    /// Ultra-fast metadata-only pack summaries (<3KB, 0 built-in file I/O) for instant Settings startup.
+    /// Full word entries are loaded asynchronously only when the user enters Vocab Hub.
+    /// </summary>
+    public List<KnowledgePack> LoadKnowledgePackSummaries(IEnumerable<string>? enabledBookIds)
+    {
+        var enabledSet = new HashSet<string>(
+            (enabledBookIds ?? Array.Empty<string>())
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+
+        var packs = new List<KnowledgePack>();
+        var handledIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var meta in BuiltInCatalog)
+        {
+            handledIds.Add(meta.BookId);
+            packs.Add(new KnowledgePack
+            {
+                Id = meta.BookId,
+                BookId = meta.BookId,
+                Name = meta.Name,
+                Description = meta.Description,
+                Level = meta.Level,
+                Category = meta.Category,
+                BuiltIn = true,
+                Enabled = enabledSet.Contains(meta.BookId),
+                EntryCount = meta.KnownCount,
+                LazyUnloaded = true,
+                Entries = new List<KnowledgeEntry>()
+            });
+        }
+
+        // Include custom packs (small user files)
+        foreach (var file in Directory.GetFiles(KnowledgeDir, "*.json"))
+        {
+            var stem = Path.GetFileNameWithoutExtension(file);
+            if (handledIds.Contains(stem)) continue;
+            try
+            {
+                var json = File.ReadAllText(file);
+                var pack = JsonSerializer.Deserialize<KnowledgePack>(json, JsonOptions);
+                if (pack != null)
+                {
+                    NormalizePack(pack);
+                    pack.EntryCount = pack.Entries.Count;
+                    pack.LazyUnloaded = false;
+                    packs.Add(pack);
+                }
+            }
+            catch { }
+        }
+
         return SortPacks(packs);
     }
 
@@ -381,7 +472,7 @@ public class StorageService
             var key = word.ToLowerInvariant();
             if (!existingKeys.Add(key)) continue;
 
-            var pos = !string.IsNullOrWhiteSpace(raw.Pos) ? raw.Pos.Trim() : raw.PartOfSpeech.Trim();
+            var pos = !string.IsNullOrWhiteSpace(raw.Pos) ? raw.Pos.Trim() : (raw.PartOfSpeech?.Trim() ?? "");
             var entry = new KnowledgeEntry
             {
                 Id = string.IsNullOrWhiteSpace(raw.Id) ? $"{target.Id}_{seq:D4}" : raw.Id.Trim(),
@@ -450,50 +541,66 @@ public class StorageService
         }
 
         // Merge stats safely (take max cumulative progress)
-        var localStats = LoadStats();
-        localStats.TotalStudySeconds = Math.Max(localStats.TotalStudySeconds, remote.Stats.TotalStudySeconds);
-        localStats.LastHourMilestone = Math.Max(localStats.LastHourMilestone, remote.Stats.LastHourMilestone);
-        localStats.QuizzesCompleted = Math.Max(localStats.QuizzesCompleted, remote.Stats.QuizzesCompleted);
-        localStats.TotalQuizCorrect = Math.Max(localStats.TotalQuizCorrect, remote.Stats.TotalQuizCorrect);
-        localStats.TotalQuizWrong = Math.Max(localStats.TotalQuizWrong, remote.Stats.TotalQuizWrong);
-        localStats.MessagesSent = Math.Max(localStats.MessagesSent, remote.Stats.MessagesSent);
-        localStats.TranslationsDone = Math.Max(localStats.TranslationsDone, remote.Stats.TranslationsDone);
-        if (string.Compare(remote.Stats.LastStudyDate, localStats.LastStudyDate, StringComparison.Ordinal) > 0)
-            localStats.LastStudyDate = remote.Stats.LastStudyDate;
-        localStats.StreakDays = Math.Max(localStats.StreakDays, remote.Stats.StreakDays);
-        SaveStats(localStats);
-
-        // Merge weak words by lowercase word
-        var localWords = LoadWeakWords();
-        var map = localWords.ToDictionary(w => w.Word.Trim().ToLowerInvariant(), w => w);
-        foreach (var rw in remote.WeakWords)
+        if (remote.Stats != null)
         {
-            var key = rw.Word.Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(key)) continue;
-            if (map.TryGetValue(key, out var existing))
-            {
-                existing.WrongCount = Math.Max(existing.WrongCount, rw.WrongCount);
-                existing.CorrectCount = Math.Max(existing.CorrectCount, rw.CorrectCount);
-                existing.Mastered = existing.Mastered || rw.Mastered;
-                if (string.IsNullOrWhiteSpace(existing.Meaning)) existing.Meaning = rw.Meaning;
-                if (string.IsNullOrWhiteSpace(existing.Phonetic)) existing.Phonetic = rw.Phonetic;
-                if (string.IsNullOrWhiteSpace(existing.Example)) existing.Example = rw.Example;
-                if (string.IsNullOrWhiteSpace(existing.Category)) existing.Category = rw.Category;
-                if (string.IsNullOrWhiteSpace(existing.UiLocation)) existing.UiLocation = rw.UiLocation;
-                if (string.IsNullOrWhiteSpace(existing.Shortcut)) existing.Shortcut = rw.Shortcut;
-            }
-            else
-            {
-                map[key] = rw;
-            }
+            var localStats = LoadStats();
+            localStats.TotalStudySeconds = Math.Max(localStats.TotalStudySeconds, remote.Stats.TotalStudySeconds);
+            localStats.LastHourMilestone = Math.Max(localStats.LastHourMilestone, remote.Stats.LastHourMilestone);
+            localStats.QuizzesCompleted = Math.Max(localStats.QuizzesCompleted, remote.Stats.QuizzesCompleted);
+            localStats.TotalQuizCorrect = Math.Max(localStats.TotalQuizCorrect, remote.Stats.TotalQuizCorrect);
+            localStats.TotalQuizWrong = Math.Max(localStats.TotalQuizWrong, remote.Stats.TotalQuizWrong);
+            localStats.MessagesSent = Math.Max(localStats.MessagesSent, remote.Stats.MessagesSent);
+            localStats.TranslationsDone = Math.Max(localStats.TranslationsDone, remote.Stats.TranslationsDone);
+            if (string.Compare(remote.Stats.LastStudyDate, localStats.LastStudyDate, StringComparison.Ordinal) > 0)
+                localStats.LastStudyDate = remote.Stats.LastStudyDate;
+            localStats.StreakDays = Math.Max(localStats.StreakDays, remote.Stats.StreakDays);
+            SaveStats(localStats);
         }
-        SaveWeakWords(map.Values.OrderBy(w => w.Mastered).ThenByDescending(w => w.WrongCount).ToList());
+
+        // Merge weak words by lowercase word (tolerant of duplicates or null entries)
+        if (remote.WeakWords != null)
+        {
+            var localWords = LoadWeakWords();
+            var map = new Dictionary<string, WeakWord>(StringComparer.OrdinalIgnoreCase);
+            foreach (var lw in localWords)
+            {
+                var key = lw?.Word?.Trim().ToLowerInvariant() ?? "";
+                if (string.IsNullOrEmpty(key)) continue;
+                map[key] = lw!;
+            }
+            foreach (var rw in remote.WeakWords)
+            {
+                var key = rw?.Word?.Trim().ToLowerInvariant() ?? "";
+                if (string.IsNullOrEmpty(key)) continue;
+                if (map.TryGetValue(key, out var existing))
+                {
+                    existing.WrongCount = Math.Max(existing.WrongCount, rw!.WrongCount);
+                    existing.CorrectCount = Math.Max(existing.CorrectCount, rw.CorrectCount);
+                    existing.Mastered = existing.Mastered || rw.Mastered;
+                    if (string.IsNullOrWhiteSpace(existing.Meaning)) existing.Meaning = rw.Meaning;
+                    if (string.IsNullOrWhiteSpace(existing.Phonetic)) existing.Phonetic = rw.Phonetic;
+                    if (string.IsNullOrWhiteSpace(existing.Example)) existing.Example = rw.Example;
+                    if (string.IsNullOrWhiteSpace(existing.Category)) existing.Category = rw.Category;
+                    if (string.IsNullOrWhiteSpace(existing.UiLocation)) existing.UiLocation = rw.UiLocation;
+                    if (string.IsNullOrWhiteSpace(existing.Shortcut)) existing.Shortcut = rw.Shortcut;
+                }
+                else
+                {
+                    map[key] = rw!;
+                }
+            }
+            SaveWeakWords(map.Values.OrderBy(w => w.Mastered).ThenByDescending(w => w.WrongCount).ToList());
+        }
 
         // Merge custom knowledge packs
-        foreach (var rp in remote.CustomPacks)
+        if (remote.CustomPacks != null)
         {
-            rp.BuiltIn = false;
-            SaveKnowledgePack(rp);
+            foreach (var rp in remote.CustomPacks)
+            {
+                if (rp == null) continue;
+                rp.BuiltIn = false;
+                SaveKnowledgePack(rp);
+            }
         }
     }
 
@@ -579,6 +686,78 @@ public class StorageService
         }
     }
 
+    private static readonly HashSet<string> GeneralExamBookIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "primary", "junior", "senior", "cet4", "cet6", "kaoyan", "toefl", "ielts"
+    };
+
+    private static bool IsMeaninglessSingleLetterWord(string? rawWord)
+    {
+        if (string.IsNullOrWhiteSpace(rawWord)) return true;
+        var w = rawWord.Trim();
+        // Filter out single-character meaningless tokens like "a", "I", single punctuation/digits
+        return w.Length <= 1;
+    }
+
+    private static List<KnowledgeEntry> InterleaveIfAlphabeticallyClustered(string bookId, List<KnowledgeEntry> entries)
+    {
+        if (entries.Count < 30 || !GeneralExamBookIds.Contains(bookId))
+            return entries;
+
+        // Detect A-Z clustering (e.g., senior/cet4/cet6/junior starting with 20+ consecutive "ab-" words)
+        int sampleN = Math.Min(30, entries.Count);
+        int sameFirstLetterRun = 0;
+        for (int i = 0; i < sampleN; i++)
+        {
+            var w = entries[i].Word?.Trim() ?? "";
+            if (w.Length > 0 && char.ToLowerInvariant(w[0]) == 'a')
+                sameFirstLetterRun++;
+        }
+        if (sameFirstLetterRun < 12)
+            return entries;
+
+        // Deterministic round-robin interleaving across initial-letter buckets (A..Z)
+        // so every 20-word unit has diverse initial letters and zero "ab-" pileups, while staying 100% stable across restarts.
+        var buckets = new Dictionary<char, Queue<KnowledgeEntry>>();
+        var bucketOrder = new List<char>();
+        foreach (var e in entries)
+        {
+            var w = e.Word?.Trim() ?? "";
+            char ch = w.Length > 0 ? char.ToLowerInvariant(w[0]) : '#';
+            if (!buckets.TryGetValue(ch, out var q))
+            {
+                q = new Queue<KnowledgeEntry>();
+                buckets[ch] = q;
+                bucketOrder.Add(ch);
+            }
+            q.Enqueue(e);
+        }
+
+        // Order buckets by descending size (ties broken by char) so larger letters distribute evenly throughout
+        bucketOrder.Sort((a, b) =>
+        {
+            int cmp = buckets[b].Count.CompareTo(buckets[a].Count);
+            return cmp != 0 ? cmp : a.CompareTo(b);
+        });
+
+        var result = new List<KnowledgeEntry>(entries.Count);
+        bool anyLeft = true;
+        while (anyLeft)
+        {
+            anyLeft = false;
+            foreach (var ch in bucketOrder)
+            {
+                var q = buckets[ch];
+                if (q.Count > 0)
+                {
+                    result.Add(q.Dequeue());
+                    if (q.Count > 0) anyLeft = true;
+                }
+            }
+        }
+        return result;
+    }
+
     private static void NormalizePack(KnowledgePack pack)
     {
         if (string.IsNullOrWhiteSpace(pack.BookId))
@@ -588,9 +767,11 @@ public class StorageService
             pack.Entries = new List<KnowledgeEntry>();
             return;
         }
+        var cleaned = new List<KnowledgeEntry>(pack.Entries.Count);
         for (int i = 0; i < pack.Entries.Count; i++)
         {
             var e = pack.Entries[i];
+            if (e == null || IsMeaninglessSingleLetterWord(e.Word)) continue;
             if (string.IsNullOrWhiteSpace(e.Id))
                 e.Id = $"{pack.BookId}_{i + 1:D4}";
             if (string.IsNullOrWhiteSpace(e.BookId))
@@ -599,7 +780,9 @@ public class StorageService
                 e.Pos = e.PartOfSpeech;
             if (string.IsNullOrWhiteSpace(e.PartOfSpeech) && !string.IsNullOrWhiteSpace(e.Pos))
                 e.PartOfSpeech = e.Pos;
+            cleaned.Add(e);
         }
+        pack.Entries = InterleaveIfAlphabeticallyClustered(pack.BookId, cleaned);
     }
 
     private static string SanitizeId(string id)

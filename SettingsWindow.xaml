@@ -5,6 +5,7 @@
         Title="HaruMate 设置"
         Width="890"
         Height="590"
+        WindowStartupLocation="Manual"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"

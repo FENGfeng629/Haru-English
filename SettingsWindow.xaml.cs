@@ -35,6 +35,7 @@ public partial class SettingsWindow : Window
 
     private bool _initStarted = false;
     private bool _isReady = false;
+    private bool _isSilentPrewarm = false;
     private bool _hasPositioned = false;
     private bool _isOnboardingMode = false;
     private bool _windowSizedForOnboarding = false;
@@ -66,11 +67,46 @@ public partial class SettingsWindow : Window
         Closing += OnWindowClosing;
     }
 
+    private void PositionCenteredInWorkArea(double targetW, double targetH)
+    {
+        var wa = SystemParameters.WorkArea;
+        double w = Math.Min(targetW, wa.Width - 28);
+        double h = Math.Min(targetH, wa.Height - 28);
+        Width = w;
+        Height = h;
+        Left = wa.Left + Math.Round((wa.Width - w) / 2);
+        Top = wa.Top + Math.Round((wa.Height - h) / 2);
+    }
+
+    private void EnsureInWorkAreaBounds()
+    {
+        var wa = SystemParameters.WorkArea;
+        if (Left < wa.Left - 40 || Top < wa.Top - 40 || Left > wa.Right - 100 || Top > wa.Bottom - 80 || Width < 600 || Height < 400)
+        {
+            PositionCenteredInWorkArea(890, 590);
+        }
+    }
+
+    public void PrewarmSilent()
+    {
+        if (_isReady || _initStarted) return;
+        _isSilentPrewarm = true;
+        ShowActivated = false;
+        ShowInTaskbar = false;
+        Left = -32000;
+        Top = -32000;
+        // CRITICAL: keep SettingsWebView Visible so Chromium actually finishes first paint in background!
+        SettingsWebView.Visibility = Visibility.Visible;
+        if (!IsVisible) Show();
+        _ = EnsureInitializedAsync();
+    }
+
     public void ShowTab(string tab = "overview", string? subTab = null)
     {
+        _isSilentPrewarm = false;
         _pendingTab = string.IsNullOrWhiteSpace(tab) ? "overview" : tab;
         _pendingSubTab = subTab;
-        bool needStandardSize = !_hasPositioned || _isOnboardingMode || _windowSizedForOnboarding || Width < 820 || Height < 540;
+        bool needStandardSize = !_hasPositioned || _isOnboardingMode || _windowSizedForOnboarding || Width < 820 || Height < 540 || Left < -1000;
         _isOnboardingMode = false;
         _windowSizedForOnboarding = false;
 
@@ -78,32 +114,36 @@ public partial class SettingsWindow : Window
         {
             _hasPositioned = true;
             _isMaximized = false;
-            var wa = SystemParameters.WorkArea;
-            double w = Math.Min(890, wa.Width - 28);
-            double h = Math.Min(590, wa.Height - 28);
-            Width = w;
-            Height = h;
-            Left = wa.Left + Math.Round((wa.Width - w) / 2);
-            Top = wa.Top + Math.Round((wa.Height - h) / 2);
+            PositionCenteredInWorkArea(890, 590);
         }
+        else
+        {
+            EnsureInWorkAreaBounds();
+        }
+
+        // Always keep SettingsWebView Visible & theme-matched so Chromium runs frames cleanly with zero flash!
+        SettingsWebView.DefaultBackgroundColor = ResolveThemeBgColor();
+        SettingsWebView.Visibility = Visibility.Visible;
+        ShowActivated = true;
+        Opacity = 1;
 
         if (!_isReady)
         {
-            Opacity = 0;
             if (!IsVisible) Show();
+            Activate();
             _ = EnsureInitializedAsync();
             return;
         }
 
-        Opacity = 1;
+        PushTabAndState(_pendingTab, _pendingSubTab, 0);
         if (!IsVisible) Show();
         Activate();
-        PushTabAndState(_pendingTab, _pendingSubTab);
         _owner.NotifySettingsWindowState(true);
     }
 
     public void ShowOnboarding()
     {
+        _isSilentPrewarm = false;
         _pendingTab = "onboarding";
         _pendingSubTab = null;
         _isOnboardingMode = true;
@@ -111,27 +151,46 @@ public partial class SettingsWindow : Window
         _isMaximized = false;
         _hasPositioned = true;
 
-        var wa = SystemParameters.WorkArea;
-        double w = Math.Min(680, wa.Width - 28);
-        double h = Math.Min(420, wa.Height - 28);
-        Width = w;
-        Height = h;
-        Left = wa.Left + Math.Round((wa.Width - w) / 2);
-        Top = wa.Top + Math.Round((wa.Height - h) / 2);
+        PositionCenteredInWorkArea(720, 476);
+
+        SettingsWebView.Visibility = Visibility.Visible;
+        ShowActivated = true;
+        Opacity = 1;
 
         if (!_isReady)
         {
-            Opacity = 0;
             if (!IsVisible) Show();
+            Activate();
             _ = EnsureInitializedAsync();
             return;
         }
 
-        Opacity = 1;
+        PushTabAndState("onboarding", null, 0);
         if (!IsVisible) Show();
         Activate();
-        PushTabAndState("onboarding", null);
         _owner.NotifySettingsWindowState(true);
+    }
+
+    private void CompleteViewReveal(int token)
+    {
+        if (IsVisible)
+        {
+            SettingsWebView.Visibility = Visibility.Visible;
+            Opacity = 1;
+            Activate();
+        }
+    }
+
+    private System.Drawing.Color ResolveThemeBgColor()
+    {
+        try
+        {
+            var theme = _owner.GetUiTheme();
+            if (string.Equals(theme, "dark", StringComparison.OrdinalIgnoreCase))
+                return System.Drawing.Color.FromArgb(255, 15, 23, 42); // #0F172A
+        }
+        catch { }
+        return System.Drawing.Color.FromArgb(255, 248, 250, 252); // #F8FAFC
     }
 
     public void HideWindow()
@@ -139,6 +198,11 @@ public partial class SettingsWindow : Window
         StopDrag();
         bool wasOnboarding = _isOnboardingMode;
         _isOnboardingMode = false;
+        // Keep already-rendered Settings DOM intact in memory so next Show() pops up with ZERO flicker!
+        if (wasOnboarding)
+        {
+            PostToWeb(new JsonObject { ["type"] = "settingsWillHide" });
+        }
         if (IsVisible) Hide();
         _owner.NotifySettingsWindowState(false);
         if (wasOnboarding) _owner.OnOnboardingDismissed();
@@ -164,9 +228,10 @@ public partial class SettingsWindow : Window
         try
         {
             _owner.LogFromSettings("EnsureInitializedAsync starting...");
-            SettingsWebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
+            var bgColor = ResolveThemeBgColor();
+            SettingsWebView.DefaultBackgroundColor = bgColor;
             await SettingsWebView.EnsureCoreWebView2Async(_env);
-            SettingsWebView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
+            SettingsWebView.DefaultBackgroundColor = bgColor;
 
             var core = SettingsWebView.CoreWebView2;
             core.Settings.IsStatusBarEnabled = false;
@@ -200,13 +265,15 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void PushTabAndState(string tab, string? subTab)
+    private void PushTabAndState(string tab, string? subTab, int revealToken = 0)
     {
-        var payload = _owner.BuildSettingsSyncMessage("openSettingsTab");
+        bool lightweight = !string.Equals(tab, "words", StringComparison.OrdinalIgnoreCase);
+        var payload = _owner.BuildSettingsSyncMessage("openSettingsTab", lightweightPacks: lightweight);
         payload["tab"] = tab;
         if (!string.IsNullOrWhiteSpace(subTab))
             payload["subTab"] = subTab;
         payload["maximized"] = _isMaximized;
+        payload["revealToken"] = revealToken;
         PostToWeb(payload);
     }
 
@@ -290,12 +357,28 @@ public partial class SettingsWindow : Window
             {
                 case "settingsReady":
                     _isReady = true;
-                    PushTabAndState(_pendingTab, _pendingSubTab);
+                    if (_isSilentPrewarm)
+                    {
+                        _isSilentPrewarm = false;
+                        // Pre-render the default overview tab in background then hide cleanly
+                        PushTabAndState("overview", null, 0);
+                        if (IsVisible) Hide();
+                        return;
+                    }
+                    PushTabAndState(_pendingTab, _pendingSubTab, 0);
+                    SettingsWebView.Visibility = Visibility.Visible;
                     Opacity = 1;
                     if (!IsVisible) Show();
                     Activate();
                     _owner.NotifySettingsWindowState(true);
                     return;
+
+                case "settingsViewReady":
+                {
+                    int token = root["token"]?.GetValue<int>() ?? 0;
+                    CompleteViewReveal(token);
+                    return;
+                }
 
                 case "settingsWinDragStart":
                     StartDrag();
@@ -376,7 +459,16 @@ public partial class SettingsWindow : Window
                     var id = root["id"]?.ToString() ?? "";
                     var method = root["method"]?.ToString() ?? "";
                     var payload = root["payload"]?.AsObject() ?? new JsonObject();
-                    JsonNode? result = await _owner.HandleRpcFromSettingsAsync(method, payload);
+                    JsonNode? result;
+                    try
+                    {
+                        result = await _owner.HandleRpcFromSettingsAsync(method, payload);
+                    }
+                    catch (Exception rpcEx)
+                    {
+                        Debug.WriteLine($"SettingsWindow RPC '{method}' error: {rpcEx}");
+                        result = new JsonObject { ["ok"] = false, ["error"] = rpcEx.Message };
+                    }
                     PostToWeb(new JsonObject
                     {
                         ["type"] = "rpcResponse",

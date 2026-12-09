@@ -1265,8 +1265,8 @@
         <div class="ob-body">
           <!-- Step 1: Appearance Theme & Accent Color -->
           <div id="ob-step-1" class="ob-step-pane">
-            <h3 class="ob-title">挑选界面风格与强调色</h3>
-            <p class="ob-desc">点选即可实时预览，引导窗口与桌宠气泡会同步换装。</p>
+            <h3 class="ob-title">选择你的界面风格</h3>
+            <p class="ob-desc">点选即可实时预览，左侧 Haru 气泡与全局组件会同步换装。</p>
 
             <div class="ob-label">主题模式</div>
             <div class="ob-theme-grid" role="group" aria-label="引导主题模式">
@@ -1286,87 +1286,99 @@
 
             <div class="ob-label" style="margin-top:14px;">主题强调色</div>
             <div class="ob-accent-row" role="group" aria-label="引导强调色">
-              <button type="button" class="ob-accent-dot active" data-ob-accent="blue" style="--dot:#2563EB;" title="海洋蓝"></button>
+              <button type="button" class="ob-accent-dot" data-ob-accent="blue" style="--dot:#2563EB;" title="晴空蓝"></button>
               <button type="button" class="ob-accent-dot" data-ob-accent="pink" style="--dot:#EC4899;" title="樱花粉"></button>
-              <button type="button" class="ob-accent-dot" data-ob-accent="purple" style="--dot:#7C3AED;" title="星河紫"></button>
-              <button type="button" class="ob-accent-dot" data-ob-accent="green" style="--dot:#059669;" title="森系绿"></button>
+              <button type="button" class="ob-accent-dot" data-ob-accent="purple" style="--dot:#7C3AED;" title="紫罗兰"></button>
+              <button type="button" class="ob-accent-dot" data-ob-accent="green" style="--dot:#059669;" title="翡翠绿"></button>
+              <button type="button" class="ob-accent-dot active" data-ob-accent="amber" style="--dot:#F59E0B;" title="琥珀暖黄"></button>
+            </div>
+            <div class="ob-preview-strip">
+              <span class="ob-preview-badge">实时预览</span>
+              <span>按钮、选中态与气泡高亮已同步切换为当前配色</span>
             </div>
           </div>
 
           <!-- Step 2: Learning Direction & Daily Goal -->
           <div id="ob-step-2" class="ob-step-pane hidden">
-            <h3 class="ob-title">一键定制你的学习方向</h3>
-            <p class="ob-desc">请手动勾选需要学习的词库方向（可多选）。</p>
+            <h3 class="ob-title">选择词库与每日目标</h3>
+            <p class="ob-desc">支持跨学段与软件实操词库自由混排（可多选）。</p>
 
-            <div class="ob-book-grid" role="group" aria-label="选择学习方向">
-              <button type="button" class="ob-book-card" data-ob-book="toefl">
-                <div class="ob-book-head">
-                  <strong>🎓 托福 TOEFL</strong>
-                  <span class="ob-book-check" aria-hidden="true"></span>
-                </div>
-                <span class="ob-book-sub">4200+ 核心学术高频词</span>
-              </button>
-              <button type="button" class="ob-book-card" data-ob-book="blender">
-                <div class="ob-book-head">
-                  <strong>🧊 Blender 3D</strong>
-                  <span class="ob-book-check" aria-hidden="true"></span>
-                </div>
-                <span class="ob-book-sub">界面按钮与快捷键英汉对照</span>
-              </button>
-              <button type="button" class="ob-book-card" data-ob-book="antigravity">
-                <div class="ob-book-head">
-                  <strong>🚀 Antigravity</strong>
-                  <span class="ob-book-check" aria-hidden="true"></span>
-                </div>
-                <span class="ob-book-sub">IDE 面板与斜杠命令速记</span>
-              </button>
-              <button type="button" class="ob-book-card" data-ob-book="dev_compiler">
-                <div class="ob-book-head">
-                  <strong>💻 编程与编译</strong>
-                  <span class="ob-book-check" aria-hidden="true"></span>
-                </div>
-                <span class="ob-book-sub">报错排查、编译术语与键位</span>
-              </button>
+            <div class="ob-book-group">
+              <div class="ob-label">词书精背 · 升学与考试</div>
+              <div class="ob-book-chips" role="group" aria-label="升学与考试词库">
+                <button type="button" class="ob-book-chip" data-ob-book="primary">小学</button>
+                <button type="button" class="ob-book-chip" data-ob-book="junior">初中</button>
+                <button type="button" class="ob-book-chip" data-ob-book="senior">高中</button>
+                <button type="button" class="ob-book-chip" data-ob-book="cet4">四级</button>
+                <button type="button" class="ob-book-chip" data-ob-book="cet6">六级</button>
+                <button type="button" class="ob-book-chip" data-ob-book="kaoyan">考研</button>
+                <button type="button" class="ob-book-chip" data-ob-book="toefl">托福</button>
+                <button type="button" class="ob-book-chip" data-ob-book="ielts">雅思</button>
+              </div>
             </div>
-            <div id="ob-book-error" class="ob-inline-warn hidden">请至少勾选 1 个学习方向后再继续</div>
 
-            <div class="ob-label" style="margin-top:10px;">每日新词目标</div>
-            <div class="ob-goal-row" role="group" aria-label="每日新词目标">
+            <div class="ob-book-group" style="margin-top:10px;">
+              <div class="ob-label">场景图鉴 · 软件实操</div>
+              <div class="ob-book-chips" role="group" aria-label="软件实操词库">
+                <button type="button" class="ob-book-chip" data-ob-book="antigravity">Antigravity</button>
+                <button type="button" class="ob-book-chip" data-ob-book="blender">Blender 3D</button>
+                <button type="button" class="ob-book-chip" data-ob-book="dev_compiler">编程与编译</button>
+              </div>
+            </div>
+            <div id="ob-book-error" class="ob-inline-warn hidden">请至少勾选 1 个词库后再继续</div>
+
+            <div class="ob-label" style="margin-top:12px;">每日新词目标</div>
+            <div class="ob-goal-row ob-goal-4" role="group" aria-label="每日新词目标">
               <button type="button" class="ob-goal-pill active" data-ob-goal="5">5 词</button>
               <button type="button" class="ob-goal-pill" data-ob-goal="10">10 词</button>
               <button type="button" class="ob-goal-pill" data-ob-goal="15">15 词</button>
+              <button type="button" class="ob-goal-pill" data-ob-goal="20">20 词</button>
             </div>
           </div>
 
-          <!-- Step 3: Free Voice Greeting & Hotkey Tips -->
+          <!-- Step 3: Mentor Style, Voice & Efficient Workflow -->
           <div id="ob-step-3" class="ob-step-pane hidden">
-            <h3 class="ob-title">选个声音让 Haru 打招呼</h3>
-            <p class="ob-desc">内置 Microsoft Edge Neural TTS 免费在线人声，无需配置任何 API 即可朗读。</p>
+            <h3 class="ob-title">导师风格、音色与高效操作</h3>
 
-            <div class="ob-voice-grid" role="group" aria-label="选择语音音色">
-              <button type="button" class="ob-voice-card active" data-ob-voice="en-GB-SoniaNeural">
-                <strong>[英音] Sonia</strong>
-                <span>伦敦 BBC 女声</span>
+            <div class="ob-label">教学与纠错风格</div>
+            <div class="ob-style-grid" role="radiogroup" aria-label="教学与纠错风格">
+              <button type="button" class="ob-style-card active" data-ob-style="gentle">
+                <div class="ob-style-head"><span>😊</span><strong>温柔鼓励</strong></div>
+                <span class="ob-style-desc">先共情肯定，温和给出更地道表达建议</span>
               </button>
-              <button type="button" class="ob-voice-card" data-ob-voice="en-US-AvaMultilingualNeural">
-                <strong>[美音] Ava</strong>
-                <span>自然知性女声</span>
+              <button type="button" class="ob-style-card" data-ob-style="strict">
+                <div class="ob-style-head"><span>🧐</span><strong>严格纠错</strong></div>
+                <span class="ob-style-desc">顶部强制输出语法修正卡，逐条指出错漏</span>
               </button>
             </div>
 
-            <button type="button" id="btn-ob-preview-voice" class="ob-preview-voice-btn">
-              <span>🔊 试听问候</span>
-            </button>
+            <div class="ob-label" style="margin-top:10px;">发音音色</div>
+            <div class="ob-voice-row">
+              <div class="ob-voice-grid" role="group" aria-label="选择语音音色">
+                <button type="button" class="ob-voice-card" data-ob-voice="en-GB-SoniaNeural">
+                  <strong>[英音] Sonia</strong>
+                  <span>伦敦 BBC 女声</span>
+                </button>
+                <button type="button" class="ob-voice-card active" data-ob-voice="en-US-AvaMultilingualNeural">
+                  <strong>[美音] Ava (推荐)</strong>
+                  <span>自然知性女声</span>
+                </button>
+              </div>
+              <button type="button" id="btn-ob-preview-voice" class="ob-preview-voice-btn compact">
+                <span>🔊 试听</span>
+              </button>
+            </div>
 
-            <div class="ob-hotkey-box">
-              <div class="ob-hotkey-item"><kbd>Alt + Q</kbd><span>立刻学词</span></div>
-              <div class="ob-hotkey-item"><kbd>Alt + R</kbd><span>专攻复习</span></div>
+            <div class="ob-tips-grid">
+              <div class="ob-tip-card"><kbd>Alt+Q</kbd><span>随时抽查</span></div>
+              <div class="ob-tip-card"><kbd>Ctrl+V</kbd><span>截图识词</span></div>
+              <div class="ob-tip-card"><kbd>底栏 / 托盘</kbd><span>随时找回黑板与桌宠</span></div>
             </div>
           </div>
         </div>
 
         <footer class="ob-footer">
-          <button type="button" id="btn-ob-prev" class="ob-btn-ghost hidden">上一步</button>
+          <button type="button" id="btn-ob-prev" class="ob-btn-ghost hidden">← 上一步</button>
           <div class="ob-dots" aria-hidden="true">
             <span class="ob-dot active" data-ob-dot="1"></span>
             <span class="ob-dot" data-ob-dot="2"></span>
@@ -1377,15 +1389,77 @@
       </div>
     </div>
 
-    <!-- Custom Right-Click Context Menu on Pet (Unified Minimal Style) -->
-    <div id="pet-context-menu" class="context-menu hidden hit-zone">
-      <button data-ctx="chat">英语对话 / 翻译</button>
-      <button data-ctx="actions">表情动作词汇</button>
-      <button data-ctx="quiz">开始单词抽查</button>
-      <button data-ctx="words">生词本与知识库</button>
-      <button data-ctx="settings">应用设置</button>
-      <div class="ctx-sep"></div>
-      <button data-ctx="hide">暂时隐藏桌宠</button>
+    <!-- Custom Right-Click Context Menu on Pet (Themed Rounded Card + Quick Toggles + Shortcuts) -->
+    <div id="pet-context-menu" class="context-menu hidden hit-zone" role="menu" aria-label="Haru 快捷菜单">
+      <div class="ctx-top-card">
+        <div class="ctx-status-row">
+          <span class="ctx-brand-dot"></span>
+          <span id="ctx-progress-label" class="ctx-progress-label">HaruMate · 今日 0/5</span>
+        </div>
+        <div class="ctx-quick-pills">
+          <button type="button" class="ctx-quick-pill" id="ctx-q-topmost" data-ctx-toggle="topmost" title="切换窗口置顶">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+            <span>置顶</span>
+          </button>
+          <button type="button" class="ctx-quick-pill" id="ctx-q-lock" data-ctx-toggle="lock" title="锁定或解锁桌宠位置">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>锁定</span>
+          </button>
+          <button type="button" class="ctx-quick-pill" id="ctx-q-sound" data-ctx-toggle="sound" title="开启或关闭自动朗读与音效">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+            <span>音效</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="ctx-list">
+        <button type="button" class="ctx-item" data-ctx="quiz">
+          <span class="ctx-item-left">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span>立即抽查单词</span>
+          </span>
+          <kbd class="ctx-kbd">Alt+Q</kbd>
+        </button>
+        <button type="button" class="ctx-item" data-ctx="chat">
+          <span class="ctx-item-left">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+            <span>打开 AI 对话</span>
+          </span>
+          <kbd class="ctx-kbd">Alt+T</kbd>
+        </button>
+        <button type="button" class="ctx-item" data-ctx="blackboard">
+          <span class="ctx-item-left">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+            <span>展开小黑板 / 词单</span>
+          </span>
+        </button>
+        <button type="button" class="ctx-item" data-ctx="review">
+          <span class="ctx-item-left">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+            <span>专攻复习错题</span>
+          </span>
+          <kbd class="ctx-kbd">Alt+R</kbd>
+        </button>
+        <div class="ctx-sep"></div>
+        <button type="button" class="ctx-item" data-ctx="scan">
+          <span class="ctx-item-left">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>截图识词 / 翻译</span>
+          </span>
+        </button>
+        <button type="button" class="ctx-item" data-ctx="settings">
+          <span class="ctx-item-left">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+            <span>打开偏好设置</span>
+          </span>
+        </button>
+        <button type="button" class="ctx-item ctx-item-muted" data-ctx="hide">
+          <span class="ctx-item-left">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
+            <span>暂时隐藏桌宠 (底栏可找回)</span>
+          </span>
+        </button>
+      </div>
     </div>
   </div>
 

@@ -23,7 +23,7 @@ public class AiApiService
     {
         if (string.IsNullOrWhiteSpace(api.ApiKey) && !IsLocalEndpoint(api.BaseUrl))
         {
-            return BuildOfflineChatFallback(englishLevel, userMessage);
+            return BuildOfflineChatFallback(englishLevel, userMessage, correctionStyle);
         }
 
         var practiceWords = (activeStudyWords ?? new List<string>())
@@ -43,12 +43,15 @@ public class AiApiService
             ? $"ACTIVE VOCABULARY PRACTICE: The learner is currently studying these words: [{string.Join(", ", practiceWords)}]. Naturally weave 1 or 2 of them into your `replyEn` when it fits the context, and wrap each used target word in **double asterisks** (e.g. **word**) so the learner notices it in real conversation."
             : "";
         var isStrict = string.Equals(correctionStyle, "strict", StringComparison.OrdinalIgnoreCase);
+        var personaLine = isStrict
+            ? "You are Haru, a rigorous, sharp, disciplined English mentor who holds the learner to high accuracy standards."
+            : "You are Haru, a cheerful, warm, encouraging 2D anime desktop pet who helps the user practice English with empathy.";
         var correctionRule = isStrict
-            ? "STRICT COACHING MODE: Carefully inspect the user's English for ANY grammar, tense, article, preposition, or unnatural phrasing issues. ALWAYS provide a clear, concise correction plus a more idiomatic native rewrite in the `correction` field (in Chinese + English example)."
-            : "GENTLE CHAT MODE: Prioritize warm, flowing conversation without interrupting. Leave `correction` empty unless there is a clear grammar/spelling mistake worth a brief friendly tip.";
+            ? "STRICT COACHING MODE (MANDATORY FORMAT): You MUST inspect the user's English for ANY grammar, tense, article, preposition, spelling, or unnatural collocation issue. You MUST populate `correction` with this exact multi-line structured block:\n[✏️ 语法与用词修正]\n❌ 原句：<quote user's sentence or flawed part>\n✅ 修正：<exact corrected & natural native rewrite>\n📌 要点：<bullet points explaining tense/preposition/article/collocation fixes in concise Chinese>\n(If the user's sentence has zero errors, still output `[✏️ 语法与用词修正]\\n✅ 原句准确无误\\n📌 要点：语法与地道搭配均无问题，继续保持。`). Keep `replyEn` concise, direct, and rigorous, and prefer `strictWarn` or `nod` for `emotion`."
+            : "GENTLE ENCOURAGEMENT MODE: First warmly empathize with and affirm the user's meaning and effort in `replyEn`. Keep conversation relaxed and encouraging. Only put a brief, friendly idiomatic suggestion in `correction` when genuinely helpful (never scolding).";
 
         var systemPrompt = $$"""
-You are Haru, a cheerful, warm, encouraging 2D anime desktop pet who helps the user practice English.
+{{personaLine}}
 Target learner English level: CEFR {{englishLevel}}.
 - Match your vocabulary, sentence length, and idioms to CEFR {{englishLevel}}.
 - Keep your reply concise (1 to 3 natural spoken English sentences) so it feels like a lively desktop companion.
@@ -58,8 +61,8 @@ Target learner English level: CEFR {{englishLevel}}.
 {
   "replyEn": "Your natural English reply to speak aloud",
   "replyZh": "Natural Chinese translation of your reply",
-  "correction": "Optional correction/idiomatic rewrite or empty string",
-  "emotion": "one of: happy, friendly, shy, surprised, excited, sad, pouting, wink, nod, cheer",
+  "correction": "Structured correction block (mandatory in strict mode) or optional friendly tip",
+  "emotion": "one of: happy, friendly, shy, surprised, excited, sad, pouting, wink, nod, cheer, strictWarn",
   "vocabulary": [
     { "word": "useful word from reply", "phonetic": "/.../", "meaning": "中文释义", "example": "short example" }
   ]
@@ -418,7 +421,9 @@ ALWAYS return ONLY strict JSON (no markdown fences):
 
     private static string ExtractAssistantText(JsonObject raw)
     {
-        return raw["choices"]?[0]?["message"]?["content"]?.ToString() ?? "";
+        if (raw["choices"] is not JsonArray arr || arr.Count == 0)
+            return "";
+        return arr[0]?["message"]?["content"]?.ToString() ?? "";
     }
 
     private static JsonObject? TryParseJsonObject(string text)
@@ -453,16 +458,24 @@ ALWAYS return ONLY strict JSON (no markdown fences):
 
     private static string CombineUrl(string baseUrl, string path)
     {
-        var b = (baseUrl ?? "https://api.openai.com/v1").TrimEnd('/');
+        var b = string.IsNullOrWhiteSpace(baseUrl)
+            ? "https://api.openai.com/v1"
+            : baseUrl.Trim().TrimEnd('/');
         return b + path;
     }
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "...";
 
-    private static JsonObject BuildOfflineChatFallback(string level, string userMessage)
+    private static JsonObject BuildOfflineChatFallback(string level, string userMessage, string correctionStyle = "gentle")
     {
+        var isStrict = string.Equals(correctionStyle, "strict", StringComparison.OrdinalIgnoreCase);
         var lower = userMessage.Trim().ToLowerInvariant();
         string en, zh, emotion;
+        string correction = "";
+        if (isStrict)
+        {
+            correction = $"[✏️ 语法与用词修正]\n❌ 原句：{userMessage.Trim()}\n✅ 修正：当前处于离线模式，填入 AI API Key 后将逐句检查时态、介词与地道搭配。\n📌 要点：严格纠错模式已开启，每次回复顶部都会先输出此纠错卡片。";
+        }
         if (lower.Contains("hello") || lower.Contains("hi") || lower.Contains("hey") || lower.Contains("morning"))
         {
             en = $"Hi there! I'm Haru, your {level} English buddy. How is your day going so far?";
@@ -500,8 +513,8 @@ ALWAYS return ONLY strict JSON (no markdown fences):
             ["offline"] = true,
             ["replyEn"] = en,
             ["replyZh"] = zh,
-            ["correction"] = "",
-            ["emotion"] = emotion,
+            ["correction"] = correction,
+            ["emotion"] = isStrict ? "strictWarn" : emotion,
             ["vocabulary"] = new JsonArray()
         };
     }
